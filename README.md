@@ -197,26 +197,28 @@ You can run the API on a home server. Set `HOMELAB_HOST` and `GOLF_URL` in
 
 ## Public deployment
 
-The image runs on the same server as deadly, emma-shop and the Starlight Loft.
-The deadly Caddy server is the only process that uses ports 80 and 443.
+The server runs at <https://phonegolf.makersundays.com>, on the same box as
+deadly, emma-shop, the Starlight Loft and Overhead. The deadly Caddy server is
+the only process that uses ports 80 and 443. It sends the requests for
+`phonegolf.makersundays.com` to the container `phone-golf:3000` on the shared
+`web` network. The route is in the deadly repo
+(`docs/docs/developer/hosting-phone-golf.md`).
 
-1. On the host, make the shared network: `docker network create web`.
-2. Start the stack: `docker compose up -d`. The container `phone-golf` joins
-   the `web` network. It does not use host ports.
-3. In the deadly repo, add one site block to the `Caddyfile`. Use the same
-   pattern as `SHOP_ADDRESS`:
+1. Merge a change to `api/` or `web/` into `main`. The workflow
+   `build-images.yml` pushes the image `ghcr.io/ds17f/phone-golf/app`, with the
+   short SHA as the tag.
+2. Run `make publish` (or `make publish REF=<sha>`). The workflow `deploy.yml`
+   copies `deploy/docker-compose.yml` to `/opt/phone-golf` on the box and
+   starts the container. Then it does a health check.
 
-   ```caddyfile
-   {$GOLF_ADDRESS} {
-   	reverse_proxy phone-golf:3000
-   }
-   ```
+The SQLite database is in `/opt/phone-golf/data` on the box.
 
-4. In the deadly `docker-compose.yml`, add
-   `GOLF_ADDRESS=${GOLF_ADDRESS:-golf.localhost}` to the Caddy environment.
-5. Point a DNS A record for the golf host to the server.
-6. The release apps use `https://phonegolf.makersundays.com`. To use a
-   different address, set the repository variable `API_BASE_URL`.
+The workflow needs the repository variable `PROD_HOST` (the IP address of the
+box) and the secret `SSH_PRIVATE_KEY` (the key of the `deploy` user).
+
+The release apps use `https://phonegolf.makersundays.com`. To use a different
+address, set the repository variable `API_BASE_URL`, and release the apps
+again.
 
 ## Releases and the stores
 
@@ -241,7 +243,7 @@ The SQLite database is in the `phone_golf_data` volume.
 | Android       | Done. Tested on an emulator: unlock count, sync, group, course, leaderboard, solo mode. |
 | iOS           | Done. Tested on an iPhone. The store build needs the Family Controls approval from Apple. |
 | Docker        | Done. The image builds and runs.                                       |
-| Deployment    | Not done. It needs the Caddy change in the deadly repo and the DNS record for `phonegolf.makersundays.com`. |
+| Deployment    | Done. The server runs at `phonegolf.makersundays.com`. See "Public deployment". |
 | Stores        | Not done. The release workflows are ready. See `docs/RELEASE.md`.      |
 
 ## Ideas for later

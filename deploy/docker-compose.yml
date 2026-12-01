@@ -1,0 +1,35 @@
+# The Phone Golf stack on the public server (the deadly box, Hetzner). The
+# container joins the shared external `web` network. deadly's Caddy
+# (deadly-monorepo, docs/docs/developer/hosting-phone-golf.md) reaches it by
+# name as `phone-golf:3000`, with TLS for {$GOLF_ADDRESS}. It has no host
+# ports.
+#
+# deploy.yml copies this file and .env to /opt/phone-golf. The SQLite database
+# is in /opt/phone-golf/data. The folder is easy to copy and back up.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    compress: "true"
+
+services:
+  app:
+    image: ${REGISTRY:-ghcr.io/ds17f/phone-golf}/app:${IMAGE_TAG:-latest}
+    container_name: phone-golf
+    restart: unless-stopped
+    logging: *default-logging
+    volumes:
+      - ./data:/app/data
+    expose:
+      - "3000"
+    # A small app on a shared 2 GB box. Do not take memory from the other sites.
+    mem_limit: 256m
+    networks:
+      - web
+
+networks:
+  web:
+    name: ${WEB_NETWORK:-web}
+    external: true

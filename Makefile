@@ -1,6 +1,6 @@
 .PHONY: help api-install api-dev api-test api-typecheck test docker-build docker-dev \
 	android-build android-test android-install android-emulator \
-	homelab-deploy android-build-home android-install-home
+	homelab-deploy android-build-home android-install-home publish
 
 help:
 	@echo "API + web:   api-install api-dev api-test api-typecheck docker-build docker-dev"
@@ -65,6 +65,12 @@ GOLF_URL ?= https://phonegolf.makersundays.com
 homelab-deploy android-build-home: _need-homelab
 _need-homelab:
 	@[ -n "$(HOMELAB_HOST)" ] || { echo "Set HOMELAB_HOST in .env."; exit 1; }
+
+# Put the server on the public box (phonegolf.makersundays.com). build-images.yml
+# must have built REF first. See README, "Public deployment".
+REF ?= main
+publish:
+	gh workflow run deploy.yml -f ref=$(REF)
 
 homelab-deploy:
 	ssh $(HOMELAB_HOST) "mkdir -p HomeLab/services/phone-golf/app"
