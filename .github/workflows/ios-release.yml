@@ -15,7 +15,9 @@ concurrency:
 
 jobs:
   release:
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    # From April 2027, App Store Connect accepts only builds with the iOS 27 SDK
+    # or later. The xcode-27 image has Xcode 27. The macos-26 image does not.
+    runs-on: ${{ vars.MACOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 45
     env:
       IOS_TEAM_ID: ${{ vars.IOS_TEAM_ID }}
