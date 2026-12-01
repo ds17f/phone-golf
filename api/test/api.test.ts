@@ -128,4 +128,52 @@ describe("api", () => {
     expect((await call("PATCH", `/api/courses/${cid}/holes/3`, a, { par: 7 })).status).toBe(200);
     expect((await call("PATCH", `/api/courses/${cid}/holes/19`, a, { par: 7 })).status).toBe(404);
   });
+
+  it("deletes a player and gives the group to the next member", async () => {
+    const a = await newPlayer("A");
+    const b = await newPlayer("B");
+    const g = await call("POST", "/api/groups", a, { name: "G", handicap: 10 });
+    const gid = g.body.group.id;
+    await call("POST", "/api/groups/join", b, { code: g.body.group.inviteCode, handicap: 20 });
+    const c = await call("POST", `/api/groups/${gid}/courses`, a, {
+      name: "C", startDate: TODAY, weekdayPar: 0, weekendPar: 0,
+    });
+    const cid = c.body.course.id;
+    await call("PUT", `/api/scores/${TODAY}`, a, { count: 5, metric: "unlocks", source: "auto" });
+    await call("PUT", `/api/scores/${TODAY}`, b, { count: 7, metric: "unlocks", source: "auto" });
+    const bId = (await call("GET", "/api/me", b)).body.player.id;
+
+    expect((await call("DELETE", "/api/me", a)).status).toBe(204);
+    expect((await call("GET", "/api/me", a)).status).toBe(401);
+
+    const after = (await call("GET", `/api/groups/${gid}`, b)).body.group;
+    expect(after.ownerId).toBe(bId);
+    expect(after.members.map((m: { name: string }) => m.name)).toEqual(["B"]);
+    const board = (await call("GET", `/api/courses/${cid}/leaderboard`, b)).body.leaderboard;
+    expect(board.map((p: { name: string }) => p.name)).toEqual(["B"]);
+    // B has the course now, thus B can change a par.
+    expect((await call("PATCH", `/api/courses/${cid}/holes/3`, b, { par: 7 })).status).toBe(200);
+  });
+
+  it("accepts a DELETE with the content type that Android adds", async () => {
+    const a = await newPlayer("A");
+    const res = await app.inject({
+      method: "DELETE",
+      url: "/api/me",
+      headers: { authorization: `Bearer ${a}`, "content-type": "application/x-www-form-urlencoded" },
+    });
+    expect(res.statusCode).toBe(204);
+  });
+
+  it("deletes the group when the last member deletes the player", async () => {
+    const a = await newPlayer("A");
+    const g = await call("POST", "/api/groups", a, { name: "G", handicap: 10 });
+    await call("POST", `/api/groups/${g.body.group.id}/courses`, a, {
+      name: "C", startDate: TODAY, weekdayPar: 0, weekendPar: 0,
+    });
+    expect((await call("DELETE", "/api/me", a)).status).toBe(204);
+    const b = await newPlayer("B");
+    const join = await call("POST", "/api/groups/join", b, { code: g.body.group.inviteCode, handicap: 10 });
+    expect(join.status).toBe(404);
+  });
 });

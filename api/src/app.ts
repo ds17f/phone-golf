@@ -78,6 +78,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
     }
   };
 
+  // Android's HttpURLConnection adds this content type to a DELETE that has no
+  // body. Without a parser, Fastify answers 415.
+  app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, _body, done) =>
+    done(null, undefined),
+  );
+
   app.setErrorHandler((err: Error & { statusCode?: number; validation?: unknown }, _req, reply) => {
     if (err instanceof HttpError) return reply.code(err.statusCode).send({ error: err.message });
     if (err.validation) return reply.code(400).send({ error: err.message });
@@ -161,6 +167,31 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
         },
       });
     }
+
+    // Deletes the player and all data of the player: scores, memberships and
+    // handicaps. A group of the player goes to the member who joined first. A
+    // group with no other member is deleted.
+    authed.delete("/api/me", async (req, reply) => {
+      const me = req.player.id;
+      tx(() => {
+        const owned = db.prepare("SELECT id FROM groups WHERE owner_id = ?").all(me) as { id: string }[];
+        for (const g of owned) {
+          const next = db
+            .prepare(
+              "SELECT player_id FROM memberships WHERE group_id = ? AND player_id != ? ORDER BY joined_at, player_id LIMIT 1",
+            )
+            .get(g.id, me) as { player_id: string } | undefined;
+          if (next) db.prepare("UPDATE groups SET owner_id = ? WHERE id = ?").run(next.player_id, g.id);
+          else db.prepare("DELETE FROM groups WHERE id = ?").run(g.id);
+        }
+        // A course stays with its group. The group owner gets the courses that the player made.
+        db.prepare(
+          "UPDATE courses SET created_by = (SELECT owner_id FROM groups WHERE id = courses.group_id) WHERE created_by = ?",
+        ).run(me);
+        db.prepare("DELETE FROM players WHERE id = ?").run(me);
+      });
+      return reply.code(204).send();
+    });
 
     // -- scores --
 

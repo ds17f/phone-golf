@@ -451,6 +451,7 @@ async function viewSettings() {
       <p class="muted">This key is your login. Paste it on another device to play as the same person. Keep it private.</p>
       <p><input readonly value="${esc(store.get())}" aria-label="Player key" onclick="this.select()"></p>
       <button class="ghost" id="signout">Sign out of this browser</button>
+      <button class="ghost" id="delete-player">Delete my player</button>
     </section>`;
   wireGroupForms();
   form(document.getElementById("f-name"), async ({ name }) => {
@@ -460,6 +461,21 @@ async function viewSettings() {
   });
   document.getElementById("signout").addEventListener("click", () => {
     if (!confirm("Sign out? Copy your player key first, or you lose this player.")) return;
+    store.set(null);
+    me = null;
+    location.hash = "#/";
+    boot();
+  });
+  document.getElementById("delete-player").addEventListener("click", async () => {
+    const text = "Delete my player? This deletes your player, your scores and your handicaps from the server. " +
+      "You leave all your groups. You cannot get this player back.";
+    if (!confirm(text)) return;
+    try {
+      await api("DELETE", "/api/me");
+    } catch (e) {
+      alert(`Could not delete the player: ${e.message}`);
+      return;
+    }
     store.set(null);
     me = null;
     location.hash = "#/";

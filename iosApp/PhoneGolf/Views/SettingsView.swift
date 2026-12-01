@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var groupSheet: GroupSheet.Mode?
     @State private var showWhy = false
     @State private var confirmOut = false
+    @State private var confirmDelete = false
 
     private var finished: [Course] {
         groups.flatMap(\.courses).filter { $0.status == "finished" }.sorted { $0.startDate > $1.startDate }
@@ -99,6 +100,9 @@ struct SettingsView: View {
 
             Section {
                 Button(model.isLocal ? "Start over" : "Sign out", role: .destructive) { confirmOut = true }
+                if !model.isLocal {
+                    Button("Delete my player", role: .destructive) { confirmDelete = true }
+                }
             }
         }
         .navigationTitle("Settings")
@@ -121,6 +125,12 @@ struct SettingsView: View {
             Text(model.isLocal
                  ? "This deletes your scores, handicap and rounds from this phone."
                  : "Copy your player key first. Without it, you cannot get this player back.")
+        }
+        .confirmationDialog("Delete my player?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { Task { await deletePlayer() } }
+        } message: {
+            Text("This deletes your player, your scores and your handicaps from the server. You leave all your groups. You cannot get this player back."
+                 + (model.hasSolo ? " Your solo card stays on this phone." : ""))
         }
     }
 
@@ -185,6 +195,15 @@ struct SettingsView: View {
             await load()
         } catch {
             message = error.localizedDescription
+        }
+    }
+
+    private func deletePlayer() async {
+        do {
+            try await model.api.deletePlayer()
+            model.signOut()
+        } catch {
+            message = "Could not delete the player: \(error.localizedDescription)"
         }
     }
 
