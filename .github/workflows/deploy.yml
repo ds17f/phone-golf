@@ -60,7 +60,8 @@ jobs:
           ssh-keyscan -H "${{ vars.PROD_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
 
       - name: Make the folders on the box
-        run: ssh -i ~/.ssh/id_deploy "$SERVER" "sudo mkdir -p $APP_DIR/data && sudo chown -R deploy: $APP_DIR"
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SERVER" "sudo mkdir -p $APP_DIR/data && sudo chown -R deploy: $APP_DIR"
 
       - name: Write the environment file on the box (mode 600)
         env:
