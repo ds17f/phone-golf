@@ -16,8 +16,8 @@ struct PickupsReportExtension: DeviceActivityReportExtension {
         StripReport { pickups in
             StripReportView(pickups: pickups)
         }
-        SignListReport { pickups in
-            SignListView(pickups: pickups)
+        SignDayReport { pickups in
+            SignDayView(pickups: pickups)
         }
     }
 }
@@ -119,9 +119,9 @@ struct StripReport: DeviceActivityReportScene {
     }
 }
 
-struct SignListReport: DeviceActivityReportScene {
-    let context: DeviceActivityReport.Context = .signList
-    let content: ([String: Int]) -> SignListView
+struct SignDayReport: DeviceActivityReportScene {
+    let context: DeviceActivityReport.Context = .signDay
+    let content: ([String: Int]) -> SignDayView
     func makeConfiguration(representing data: DeviceActivityResults<DeviceActivityData>) async -> [String: Int] {
         await pickupsByDay(data)
     }
@@ -144,29 +144,25 @@ struct StripReportView: View {
     }
 }
 
-/// The sign table: one plaque for each day, in the order that the app gives.
-struct SignListView: View {
+/// One plaque of the sign table: the pickups of one day. The app shows one
+/// report for each row, with a filter for the day of the row. Thus the plaque
+/// is always next to the field of the same day.
+struct SignDayView: View {
     let pickups: [String: Int]
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(SignList.load(), id: \.self) { day in
-                Text(pickups[day].map { "\($0)" } ?? "–")
-                    .font(.system(size: 24, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Golf.plaqueInk)
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: SignList.rowHeight - 14)
-                    .background(Golf.plaque, in: RoundedRectangle(cornerRadius: 4))
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Golf.paperLine, lineWidth: 1))
-                    .frame(height: SignList.rowHeight)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Golf.paper)
-        // The keyboard of the app also moves this view up. Then the plaques
-        // move up one row and do not align with the fields of the app.
-        .ignoresSafeArea()
+        // The filter has one day, thus there is one value or none.
+        Text(pickups.values.first.map { "\($0)" } ?? "–")
+            .font(.system(size: 24, weight: .bold, design: .monospaced))
+            .foregroundStyle(Golf.plaqueInk)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Golf.plaque, in: RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Golf.paperLine, lineWidth: 1))
+            .padding(1)
+            .background(Golf.paper)
+            // The keyboard of the app must not move the plaque.
+            .ignoresSafeArea()
     }
 }
 

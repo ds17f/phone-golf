@@ -10,8 +10,8 @@ extension DeviceActivityReport.Context {
     static let scorecard = Self("Scorecard")
     /// The scoreboard strip of the round: the hole, today, and the round to par.
     static let strip = Self("Strip")
-    /// One plaque for each day that the player signs for, in a column.
-    static let signList = Self("SignList")
+    /// One plaque with the pickups of one day, for one row of the sign table.
+    static let signDay = Self("SignDay")
 }
 
 enum PickupsFilter {

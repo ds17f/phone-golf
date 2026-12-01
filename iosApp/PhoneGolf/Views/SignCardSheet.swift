@@ -40,8 +40,6 @@ struct SignCardSheet: View {
     init(holes: [HoleResult], onSaved: @escaping () async -> Void) {
         self.holes = holes
         self.onSaved = onSaved
-        // The extension draws the plaques in this order.
-        SignList.save(holes.map(\.date))
     }
 
     var body: some View {
@@ -92,9 +90,11 @@ struct SignCardSheet: View {
             .padding(.vertical, 8).padding(.horizontal, 10)
             .background(Golf.green)
 
-            HStack(alignment: .top, spacing: 8) {
-                VStack(spacing: 0) {
-                    ForEach(holes, id: \.date) { h in
+            // One row for each hole. Each row has its own one-day report, thus
+            // the pickups are always next to the field of the same day.
+            VStack(spacing: 0) {
+                ForEach(holes, id: \.date) { h in
+                    HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Hole \(h.hole)").font(.system(size: 15, weight: .bold, design: .serif))
                                 .foregroundStyle(Golf.paperInk)
@@ -102,17 +102,12 @@ struct SignCardSheet: View {
                                 .font(.caption).foregroundStyle(Golf.paperMuted)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(height: SignList.rowHeight)
-                    }
-                }
-                if approved, let first = holes.first?.date, let last = holes.last?.date {
-                    DeviceActivityReport(.signList, filter: PickupsFilter.days(from: first, to: last))
-                        .frame(width: fieldW, height: SignList.rowHeight * CGFloat(holes.count))
-                        .allowsHitTesting(false)
-                        .ignoresSafeArea(.keyboard)
-                }
-                VStack(spacing: 0) {
-                    ForEach(holes, id: \.date) { h in
+                        if approved {
+                            DeviceActivityReport(.signDay, filter: PickupsFilter.days(from: h.date, to: h.date))
+                                .frame(width: fieldW, height: SignList.rowHeight - 14)
+                                .allowsHitTesting(false)
+                                .ignoresSafeArea(.keyboard)
+                        }
                         TextField("–", text: field(h.date))
                             .keyboardType(.numberPad)
                             .focused($focus, equals: h.date)
@@ -122,9 +117,9 @@ struct SignCardSheet: View {
                             .tint(Golf.green)
                             .frame(width: fieldW, height: SignList.rowHeight - 14)
                             .overlay(Rectangle().stroke(Golf.paperInk, lineWidth: focus == h.date ? 2.5 : 1.5))
-                            .frame(height: SignList.rowHeight)
                             .accessibilityLabel("Pickups for hole \(h.hole)")
                     }
+                    .frame(height: SignList.rowHeight)
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 4)
@@ -158,7 +153,11 @@ struct SignCardSheet: View {
     private func field(_ date: String) -> Binding<String> {
         Binding(
             get: { text[date] ?? "" },
-            set: { text[date] = String($0.filter(\.isNumber).prefix(5)) }
+            set: { new in
+                // Digits only, at most 5, with no leading zero: "04" becomes "4".
+                let digits = String(new.filter(\.isNumber).prefix(5))
+                text[date] = Int(digits).map(String.init) ?? ""
+            }
         )
     }
 
