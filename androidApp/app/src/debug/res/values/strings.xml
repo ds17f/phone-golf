@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The debug app is a different app from the Play app. This name shows which one it is. -->
+    <string name="app_name">Phone Golf Debug</string>
+</resources>

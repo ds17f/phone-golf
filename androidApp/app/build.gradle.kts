@@ -41,6 +41,9 @@ android {
 
     buildTypes {
         debug {
+            // A debug build is a different app from the Play build: it has a
+            // different key. With its own ID, both can be on one phone.
+            applicationIdSuffix = ".debug"
             // 10.0.2.2 is the host machine as seen from the Android emulator.
             val debugUrl = (project.findProperty("apiBaseUrl") as String?) ?: "http://10.0.2.2:3100"
             buildConfigField("String", "API_BASE_URL", "\"$debugUrl\"")
