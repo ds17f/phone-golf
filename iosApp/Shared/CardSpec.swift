@@ -45,17 +45,9 @@ struct CardSpec: Codable {
     }
 }
 
-/// The days in the sign table. The app draws the rows and the fields. The
-/// extension draws one plaque for each day, with the same row height.
+/// The sign table. The app draws each row: the hole, a one-day report with
+/// the pickups (drawn by the extension), and the field.
 enum SignList {
+    /// The height of one row of the sign table.
     static let rowHeight: CGFloat = 56
-    private static let key = "signDates"
-
-    static func save(_ dates: [String]) {
-        UserDefaults(suiteName: CardSpec.suite)?.set(dates, forKey: key)
-    }
-
-    static func load() -> [String] {
-        UserDefaults(suiteName: CardSpec.suite)?.stringArray(forKey: key) ?? []
-    }
 }
