@@ -49,6 +49,11 @@ struct Api {
         return r.player
     }
 
+    /// Deletes this player and all the data of the player from the server.
+    func deletePlayer() async throws {
+        let _: Empty = try await send("DELETE", "api/me")
+    }
+
     func rename(_ name: String) async throws -> Player {
         let r: PlayerResponse = try await send("PUT", "api/me", body: ["name": name])
         return r.player

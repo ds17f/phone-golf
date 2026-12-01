@@ -46,6 +46,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.phonegolf.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # iPhone only. The game is about the phone. Apple does not let an app
+        # stop iPad support after a release with iPad support.
+        TARGETED_DEVICE_FAMILY: "1"
       # The Release configuration is for the stores. It uses the distribution
       # certificate and a profile from the Apple Developer site. Debug builds
       # use automatic signing.
@@ -80,6 +83,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.phonegolf.app.PickupsReport
+        TARGETED_DEVICE_FAMILY: "1"
       # The Release configuration is for the stores. It uses the distribution
       # certificate and a profile from the Apple Developer site. Debug builds
       # use automatic signing.

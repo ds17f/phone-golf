@@ -164,6 +164,9 @@ struct SignListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Golf.paper)
+        // The keyboard of the app also moves this view up. Then the plaques
+        // move up one row and do not align with the fields of the app.
+        .ignoresSafeArea()
     }
 }
 
@@ -175,9 +178,11 @@ struct ScorecardReportView: View {
     var body: some View {
         Group {
             if let spec = CardSpec.load() {
-                // No scroll when the card fits the screen.
+                // No scroll when the card fits the screen. If the card is a little
+                // too long, the compact card fits, and the legend is not cut.
                 ViewThatFits(in: .vertical) {
                     round(spec)
+                    round(spec, compact: true)
                     ScrollView { round(spec) }
                 }
             } else {
@@ -190,16 +195,16 @@ struct ScorecardReportView: View {
         .background(Color(.systemGroupedBackground))
     }
 
-    private func round(_ spec: CardSpec) -> some View {
+    private func round(_ spec: CardSpec, compact: Bool = false) -> some View {
         let live = spec.merged(with: pickups)
         return VStack(spacing: 16) {
-            PaperScorecard(board: live, meId: spec.meId, today: spec.today)
+            PaperScorecard(board: live, meId: spec.meId, today: spec.today, compact: compact)
             if spec.board.leaderboard.count > 1 {
                 // The leaderboard is official: signed scores only.
                 TournamentBoard(board: spec.board, meId: spec.meId, today: spec.today)
             }
         }
         .padding(.horizontal)
-        .padding(.bottom)
+        .padding(.bottom, compact ? 6 : 16)
     }
 }

@@ -49,6 +49,9 @@ for the game rules and the platform limits.
   uses signed scores only. Solo needs no signature.
 - The "Sign your card" button is between the strip and the scorecard. It opens
   a table of the holes with no signature, and the hole of today.
+- The iOS app is for iPhone only (`TARGETED_DEVICE_FAMILY: "1"` on both
+  targets in `iosApp/project.yml`). The game is about the phone. Do not add
+  iPad support: Apple does not let an app stop iPad support after a release.
 - The bottom of the round screen must be from the app, not from the report. A
   report in a scroll area of the app stops the swipe up that closes the app.
 

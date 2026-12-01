@@ -595,6 +595,7 @@ fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
     var server by remember { mutableStateOf(prefs.serverUrl) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmOut by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var groups by remember { mutableStateOf<List<Group>>(emptyList()) }
     var hcpGroup by remember { mutableStateOf<String?>(null) }
     var hcp by remember { mutableStateOf<HandicapInfo?>(null) }
@@ -694,6 +695,9 @@ fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
         }
         item { message?.let { Text(it) } }
         item { TextButton(onClick = { confirmOut = true }) { Text(if (local) "Start over" else "Sign out") } }
+        if (!local) item {
+            TextButton(onClick = { confirmDelete = true }) { Text("Delete my player", color = MaterialTheme.colorScheme.error) }
+        }
     }
 
     if (showHcp) {
@@ -714,6 +718,30 @@ fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showHcp = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete my player?") },
+            text = {
+                Text(
+                    "This deletes your player, your scores and your handicaps from the server. You leave all your groups. " +
+                        "You cannot get this player back." +
+                        if (prefs.hasSolo) " Your solo card stays on this phone." else "",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        runCatching { Api(prefs.serverUrl, prefs.token).deletePlayer() }
+                            .onSuccess { prefs.signOut(); onChanged() }
+                            .onFailure { message = "Could not delete the player: ${it.message}" }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
     if (confirmOut) {

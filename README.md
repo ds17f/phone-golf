@@ -45,7 +45,9 @@ network connection. Solo scores do not move to a server.
 
 To play with a group, select "Play with a group" in Settings. The solo card
 stays on the phone. To go back to the solo card, select "Play solo again" in
-Settings. "Start over" in Settings deletes the solo data.
+Settings. "Start over" in Settings deletes the solo data. In group mode,
+"Delete my player" in Settings deletes the player and all the data of the
+player from the server.
 
 ## The screens
 

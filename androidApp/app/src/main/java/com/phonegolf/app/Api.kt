@@ -52,6 +52,11 @@ class Api(private val baseUrl: String, private val token: String?) : Backend {
 
     override suspend fun me(): Player = parsePlayer(request("GET", "/api/me")!!.getJSONObject("player"))
 
+    /** Deletes this player and all the data of the player from the server. */
+    suspend fun deletePlayer() {
+        request("DELETE", "/api/me")
+    }
+
     override suspend fun rename(name: String): Player =
         parsePlayer(request("PUT", "/api/me", json("name" to name))!!.getJSONObject("player"))
 
