@@ -144,7 +144,9 @@ The dev port is 3100, because other local apps often use port 3000.
 2. Install the debug app: `make android-install`. The debug app connects to
    `http://10.0.2.2:3100`, which is the host as the emulator sees it.
 3. Give usage access from the app, or use this command:
-   `adb shell appops set com.phonegolf.app GET_USAGE_STATS allow`.
+   `adb shell appops set com.phonegolf.app.debug GET_USAGE_STATS allow`.
+   The debug app has the ID `com.phonegolf.app.debug` and the name
+   "Phone Golf Debug", thus it can be on the same phone as the Play app.
 
 On the emulator, the lock screen is off by default. With no lock screen there
 are no unlock events. Turn the lock screen on with
