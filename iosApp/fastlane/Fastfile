@@ -31,6 +31,9 @@ platform :ios do
       output_directory: "./build",
       output_name: "PhoneGolf.ipa",
       xcargs: "DEVELOPMENT_TEAM='#{team}' MARKETING_VERSION='#{version}' CURRENT_PROJECT_VERSION='#{build}'",
+      # fastlane accepts only the old name here. Without this option, fastlane
+      # copies "app-store-connect" from export_options and stops with an error.
+      export_method: "app-store",
       export_options: {
         method: "app-store-connect",
         signingStyle: "manual",
