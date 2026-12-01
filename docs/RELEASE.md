@@ -19,6 +19,29 @@ the store app, sends it to TestFlight and makes a GitHub release.
 The version name comes from the tag. The build number is the run number of the
 workflow plus 100, thus each upload has a larger number.
 
+## Store entry files for Google Play
+
+The text and the pictures for the Main store listing are in
+`androidApp/fastlane/metadata/android/en-US`:
+
+| File                         | Field in the Play Console               |
+| ---------------------------- | --------------------------------------- |
+| `title.txt`                  | App name                                |
+| `short_description.txt`      | Short description (maximum 80 characters) |
+| `full_description.txt`       | Full description (maximum 4000 characters) |
+| `images/icon.png`            | App icon (512 x 512)                    |
+| `images/featureGraphic.png`  | Feature graphic (1024 x 500)            |
+| `images/phoneScreenshots/`   | Phone screenshots (1080 x 2160)         |
+
+The release workflow does not send these files. Paste the text and upload the
+pictures in the Play Console.
+
+The screenshots are from the emulator `Pixel_API_36` with demo data. Google
+Play does not accept a screenshot that is longer than two times its width.
+Thus, set the display before you make a screenshot:
+`adb shell wm size 1080x2160`. After the screenshots, use
+`adb shell wm size reset`.
+
 ## Repository variables
 
 | Variable              | Use                                                        |

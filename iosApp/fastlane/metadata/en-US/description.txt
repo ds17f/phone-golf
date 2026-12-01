@@ -1,0 +1,32 @@
+Phone Golf is a game that helps you use your phone less.
+
+Each day is one hole. Your score for the hole is the number of times that you pick up your phone. As in golf, a low score is a good score. A round has 18 holes, thus a round is 18 days.
+
+HOW TO PLAY
+• Set your handicap. Your handicap is the number of pickups on a normal day.
+• Tap "Tee off". Your round starts today.
+• Pick up your phone less than your handicap. Then you are under par.
+• Look at your scorecard. A circle shows a day under your target. A square shows a day over your target.
+
+YOUR PICKUPS ON THE CARD
+Give Phone Golf access to Screen Time. Then your scorecard shows the pickups of each day of the round. You type nothing. The count is the same count that Screen Time shows. Your Screen Time data stays on your iPhone. The app cannot read it or send it.
+
+A REAL SCORECARD
+The round screen looks like a golf tournament. A green scoreboard shows the hole, your count for today and your round to par. Below it, a paper scorecard shows each day of the round, with Out, In and Total.
+
+A FAIR HANDICAP
+Each player has a different normal day. Thus each player sets a handicap. After some days, the app suggests a handicap from your best days. You can accept the suggestion or type a different number.
+
+PLAY SOLO OR WITH A GROUP
+• Solo play is the default. It needs no account and no network connection. All data stays on your phone.
+• Group play is an option. Make a group and give the invite code to your friends and family. A leaderboard shows each player to par. Friends on other phones or in a web browser can join the same group.
+• In a group, you sign your card: you type the count of each day. The leaderboard uses only signed scores.
+
+YOUR PRIVACY
+• Your Screen Time data stays on your iPhone.
+• No advertisements. No analytics. No tracking.
+• No email address and no password.
+• In solo play, the app sends nothing to a server.
+• Phone Golf is open source.
+
+The game uses an honor system, the same as golf. You keep your own scorecard.
