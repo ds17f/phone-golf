@@ -87,6 +87,9 @@ files and their tests:
   `LINUX_RUNNER` and `MACOS_RUNNER` select your own runners.
 - `.github/workflows/android-release.yml`, `ios-release.yml`: the store
   releases. A tag `android/v*` or `ios/v*` starts one. See `docs/RELEASE.md`.
+- `.github/workflows/build-images.yml`, `deploy.yml`, `deploy/`: the public
+  server at `phonegolf.makersundays.com`. `make publish` deploys it. See the
+  README, "Public deployment".
 - `docs/`: the GitHub Pages site, with the privacy policy.
 - `Backend` (Kotlin interface, Swift protocol): the screens use it. `Api` is
   the server. `LocalBackend` is solo mode.

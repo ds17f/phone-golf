@@ -1,0 +1,103 @@
+# Puts an image that build-images.yml pushed (tag = short SHA of the ref) on
+# the public server, and starts the container. The server is the deadly box.
+# deadly's Caddy publishes the container at phonegolf.makersundays.com
+# (deadly-monorepo, docs/docs/developer/hosting-phone-golf.md).
+#
+# Start: `make publish` (or `gh workflow run deploy.yml`).
+# Settings: the repository variable PROD_HOST (the IP address of the box) and
+# the secret SSH_PRIVATE_KEY (the key of the `deploy` user).
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to deploy (build-images.yml must have built its short SHA)
+        default: main
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  APP_DIR: /opt/phone-golf
+  SERVER: deploy@${{ vars.PROD_HOST }}
+
+jobs:
+  deploy:
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@eef61447b9ff4aafe5dcd4e0bbf5d482be7e7871 # v4.2.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Find the image tag (short SHA)
+        id: tag
+        run: echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Make sure that the image is in GHCR
+        run: docker manifest inspect ghcr.io/${{ github.repository }}/app:${{ steps.tag.outputs.sha }} > /dev/null
+
+      - name: Write the SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          [ -n "${{ vars.PROD_HOST }}" ] || { echo "::error::The variable PROD_HOST is not set"; exit 1; }
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ vars.PROD_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Make the folders on the box
+        run: ssh -i ~/.ssh/id_deploy "$SERVER" "sudo mkdir -p $APP_DIR/data && sudo chown -R deploy: $APP_DIR"
+
+      - name: Write the environment file on the box (mode 600)
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          printf '%s\n' "IMAGE_TAG=${IMAGE_TAG}" "REGISTRY=ghcr.io/${REPO}" \
+            | ssh -i ~/.ssh/id_deploy "$SERVER" "cat > $APP_DIR/.env && chmod 600 $APP_DIR/.env"
+
+      - name: Copy the compose file
+        run: scp -i ~/.ssh/id_deploy deploy/docker-compose.yml "$SERVER:$APP_DIR/docker-compose.yml"
+
+      # If the GHCR package is private, the box needs a login. The job's
+      # short-lived GITHUB_TOKEN goes on stdin, not in argv. The last step
+      # logs the box out.
+      - name: Log the box in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ssh -i ~/.ssh/id_deploy "$SERVER" "docker login ghcr.io -u ${{ github.actor }} --password-stdin" <<< "$GHCR_TOKEN"
+
+      - name: Deploy
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SERVER" "cd $APP_DIR && \
+            docker network create web 2>/dev/null || true; \
+            docker compose pull && docker compose up -d && docker image prune -f"
+
+      - name: Health check (in the container)
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SERVER" '
+            for i in $(seq 1 30); do
+              if docker exec phone-golf node -e "fetch(\"http://127.0.0.1:3000/api/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then
+                echo healthy; exit 0
+              fi
+              sleep 2
+            done
+            echo "health check failed"; docker logs --tail 50 phone-golf; exit 1'
+
+      - name: Log the box out of GHCR
+        if: always()
+        run: ssh -i ~/.ssh/id_deploy "$SERVER" "docker logout ghcr.io" || true
