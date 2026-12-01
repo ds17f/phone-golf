@@ -123,9 +123,11 @@ struct PaperScorecard: View {
     let today: String
     /// Called when the player taps one of their own holes (today or earlier).
     var onTapHole: ((HoleResult) -> Void)? = nil
+    /// Less space between the parts, for a screen that is a little too short for the card.
+    var compact = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(board.course.name).font(.system(size: 19, weight: .bold, design: .serif)).foregroundStyle(.white)
@@ -136,7 +138,8 @@ struct PaperScorecard: View {
                 Label("SCORECARD", systemImage: "flag.fill")
                     .font(.system(size: 11, weight: .semibold, design: .serif)).tracking(2).foregroundStyle(Golf.gold)
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, compact ? 8 : 12)
             .background(Golf.green)
 
             ScorecardHalf(label: "OUT", range: 1...9, cards: board.leaderboard, meId: meId, today: today, onTap: onTapHole)
@@ -155,7 +158,8 @@ struct PaperScorecard: View {
             .padding(.horizontal, 12)
             Text("Numbers are literal unlocks or pickups. Target = handicap + par.")
                 .font(.caption2).foregroundStyle(Golf.paperMuted)
-                .padding(.horizontal, 12).padding(.bottom, 12)
+                .lineLimit(compact ? 1 : nil).minimumScaleFactor(compact ? 0.8 : 1)
+                .padding(.horizontal, 12).padding(.bottom, compact ? 8 : 12)
         }
         .background(Golf.paper)
         .clipShape(RoundedRectangle(cornerRadius: 6))

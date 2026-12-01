@@ -109,6 +109,7 @@ struct SignCardSheet: View {
                     DeviceActivityReport(.signList, filter: PickupsFilter.days(from: first, to: last))
                         .frame(width: fieldW, height: SignList.rowHeight * CGFloat(holes.count))
                         .allowsHitTesting(false)
+                        .ignoresSafeArea(.keyboard)
                 }
                 VStack(spacing: 0) {
                     ForEach(holes, id: \.date) { h in
