@@ -70,7 +70,9 @@ _need-homelab:
 # must have built REF first. See README, "Public deployment".
 REF ?= main
 publish:
-	gh workflow run deploy.yml -f ref=$(REF)
+	@# actions/checkout needs a full SHA or a branch name, thus expand a short SHA.
+	git fetch -q origin
+	gh workflow run deploy.yml -f ref=$$(git rev-parse --verify --quiet origin/$(REF) || git rev-parse --verify $(REF))
 
 homelab-deploy:
 	ssh $(HOMELAB_HOST) "mkdir -p HomeLab/services/phone-golf/app"
