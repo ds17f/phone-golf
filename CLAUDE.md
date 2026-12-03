@@ -140,7 +140,9 @@ you change a rule, change all three files and their tests:
   servers. `make publish` deploys `phonegolf.com`, `make publish-dev` deploys
   `dev.phonegolf.com`. The Caddy routes are in the deadly repo. See the
   README, "Servers" and "Public deployment".
-- `docs/`: the GitHub Pages site, with the privacy policy.
+- `web/privacy.html`, `web/terms.html`: the privacy policy and the terms of
+  use, at `/privacy` and `/terms`. The store pages and the Settings of the apps
+  link to them. `docs/` (GitHub Pages) only sends the old addresses there.
 - `Backend` (Kotlin interface, Swift protocol): the screens use it. `Api` is
   the server. `LocalBackend` is solo mode.
 

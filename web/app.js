@@ -310,7 +310,7 @@ function homeHtml(signedIn, sample) {
       <h2>Your data</h2>
       <p>The game uses one number for each day: your count. A solo round stays on your phone and needs no account.
         A round with friends puts the counts on the Phone Golf server, so that the leaderboard can show them.
-        <a href="https://ds17f.github.io/phone-golf/privacy.html">Privacy policy</a>.</p>
+        <a href="/privacy">Privacy policy</a>. <a href="/terms">Terms of use</a>.</p>
     </section>
 
     <section class="block finale">
@@ -340,7 +340,8 @@ function homeHtml(signedIn, sample) {
     </section>`}
 
     <footer class="foot">
-      <a href="https://ds17f.github.io/phone-golf/privacy.html">Privacy</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
       <a href="https://github.com/ds17f/phone-golf">Source code</a>
       <a href="https://github.com/ds17f/phone-golf/issues">Questions and problems</a>
     </footer>

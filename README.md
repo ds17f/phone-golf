@@ -352,8 +352,10 @@ the repository variable `API_BASE_URL` (Android) or change
 `docs/RELEASE.md` tells you how to make a release, and lists the secrets and
 the store steps. A tag `android/v1.2.3` or `ios/v1.2.3` starts a release.
 
-The privacy policy is `docs/privacy.html`. GitHub Pages serves it at
-<https://ds17f.github.io/phone-golf/privacy.html>.
+The privacy policy is `web/privacy.html`, and the terms of use are
+`web/terms.html`. The server gives them at <https://phonegolf.com/privacy> and
+<https://phonegolf.com/terms>. The Settings of the apps link to them. The old
+GitHub Pages addresses (`docs/`) send the browser to the new addresses.
 
 ## License
 

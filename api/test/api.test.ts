@@ -305,6 +305,17 @@ describe("api", () => {
     expect(page.body).toContain("Join Ann $' $&#38;'s round of Phone Golf");
   });
 
+  it("gives the privacy policy and the terms of use", async () => {
+    const withWeb = buildApp({ dbPath: ":memory:", webDir: new URL("../../web", import.meta.url).pathname }).app;
+    const privacy = await withWeb.inject({ url: "/privacy" });
+    expect(privacy.statusCode).toBe(200);
+    expect(privacy.headers["content-type"]).toContain("text/html");
+    expect(privacy.body).toContain("Phone Golf privacy policy");
+    const terms = await withWeb.inject({ url: "/terms" });
+    expect(terms.statusCode).toBe(200);
+    expect(terms.body).toContain("Phone Golf terms of use");
+  });
+
   it("signs a browser in with a one-time code from the app", async () => {
     const app1 = await newPlayer("Ann", "ios");
     const c = await call("POST", "/api/login-codes", app1);

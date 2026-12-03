@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -535,6 +536,7 @@ fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val uri = LocalUriHandler.current
     val local = prefs.isLocal
     var name by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -562,6 +564,9 @@ fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
         item {
             SectionCard {
                 TextButton(onClick = { nav.push(Screen.HowTo) }) { Text("How to play") }
+                // The pages are on the server of the build (web/privacy.html, web/terms.html).
+                TextButton(onClick = { uri.openUri("${prefs.serverUrl}/privacy") }) { Text("Privacy policy") }
+                TextButton(onClick = { uri.openUri("${prefs.serverUrl}/terms") }) { Text("Terms of use") }
             }
         }
         val h = hcp

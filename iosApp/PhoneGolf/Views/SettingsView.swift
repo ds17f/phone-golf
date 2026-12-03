@@ -30,6 +30,9 @@ struct SettingsView: View {
         Form {
             Section {
                 Button("How to play") { showHowTo = true }
+                // The pages are on the server of the build (web/privacy.html, web/terms.html).
+                Link("Privacy policy", destination: model.serverURL.appending(path: "privacy"))
+                Link("Terms of use", destination: model.serverURL.appending(path: "terms"))
             }
 
             if let h = hcp {

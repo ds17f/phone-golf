@@ -907,6 +907,10 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
       return reply.type("text/html").send(html);
     });
 
+    // The privacy policy and the terms of use. The apps and the store pages link here.
+    app.get("/privacy", async (_req, reply) => reply.type("text/html").sendFile("privacy.html"));
+    app.get("/terms", async (_req, reply) => reply.type("text/html").sendFile("terms.html"));
+
     // A browser signs in with a code from the app.
     app.get("/link", async (_req, reply) =>
       reply.type("text/html").send(withPreview("Phone Golf", "Use Phone Golf on your computer.")),
