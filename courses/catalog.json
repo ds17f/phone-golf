@@ -1,0 +1,59 @@
+{
+  "_comment": "The courses that a player can pick for a round. The names are parodies of real courses (no brand names), and the pars are the pars of the real holes. One hole is one day. The pars are the normal members' card of the real course (not a championship setup). The server, the iOS app and the Android app read this file. Sources: GolfPass scorecards and the Pinehurst 2026 card, checked 2026-12-03.",
+  "courses": [
+    {
+      "id": "sawgrass",
+      "name": "Sawdust Stadium",
+      "detail": "The Island Green Course · Ponte Vedra Beach, FL",
+      "pars": [4, 5, 3, 4, 4, 4, 4, 3, 5, 4, 5, 4, 3, 4, 4, 5, 3, 4]
+    },
+    {
+      "id": "augusta",
+      "name": "Augustus Regional",
+      "detail": "Azalea Course · Augusta, GA",
+      "pars": [4, 5, 4, 3, 4, 3, 4, 5, 4, 4, 4, 3, 5, 4, 5, 3, 4, 4]
+    },
+    {
+      "id": "pebble",
+      "name": "Rock Beach",
+      "detail": "Golf Links · Monterey Peninsula, CA",
+      "pars": [4, 5, 4, 4, 3, 5, 3, 4, 4, 4, 4, 3, 4, 5, 4, 4, 3, 5]
+    },
+    {
+      "id": "st-andrews",
+      "name": "St Stephens",
+      "detail": "The Older Course · Scotland",
+      "pars": [4, 4, 4, 4, 5, 4, 4, 3, 4, 4, 3, 4, 4, 5, 4, 4, 4, 4]
+    },
+    {
+      "id": "pinehurst-2",
+      "name": "Pinehurt No. 2",
+      "detail": "Sandhills, NC",
+      "pars": [4, 4, 4, 4, 5, 3, 4, 5, 3, 5, 4, 4, 4, 4, 3, 5, 3, 4]
+    },
+    {
+      "id": "torrey-south",
+      "name": "Torrey Pinecones",
+      "detail": "Cliffside Course · San Diego, CA",
+      "pars": [4, 4, 3, 4, 4, 5, 4, 3, 5, 4, 3, 4, 5, 4, 4, 3, 4, 5]
+    },
+    {
+      "id": "bethpage-black",
+      "name": "Bethpage Beige",
+      "detail": "Farmingdale, NY",
+      "pars": [4, 4, 3, 5, 4, 4, 5, 3, 4, 4, 4, 4, 5, 3, 4, 4, 3, 4]
+    },
+    {
+      "id": "whistling-straits",
+      "name": "Humming Straits",
+      "detail": "Lakeshore Course · Kohler, WI",
+      "pars": [4, 5, 3, 4, 5, 4, 3, 4, 4, 4, 5, 4, 3, 4, 4, 5, 3, 4]
+    },
+    {
+      "id": "practice",
+      "name": "Practice Course",
+      "detail": "Par 0 on each hole: beat your normal day",
+      "pars": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+  ]
+}

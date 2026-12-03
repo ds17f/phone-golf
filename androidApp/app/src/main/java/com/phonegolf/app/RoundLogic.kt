@@ -35,11 +35,11 @@ fun holePlaque(c: Course): Pair<String, String> = when (c.status) {
 
 fun todayHole(card: PlayerCard?, today: String): HoleResult? = card?.holes?.firstOrNull { it.date == today }
 
-/** Handicap plus par. A count under this is under par. */
-fun target(h: HoleResult) = h.handicap + h.par
+/** The count for even par. A count under this is under par. */
+fun target(h: HoleResult) = h.target
 
-/** Strokes to par for a live count on a hole. */
-fun toParOf(count: Int, h: HoleResult) = count - h.handicap - h.par
+/** The score (-2 to +2) for a live count on a hole. */
+fun toParOf(count: Int, h: HoleResult) = Scoring.holeScore(count, h.target)
 
 /** Big value and small line for the ROUND plaque. */
 fun roundPlaque(card: PlayerCard?, c: Course): Pair<String, String> {

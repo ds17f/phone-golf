@@ -5,6 +5,20 @@ import UserNotifications
 
 @MainActor
 final class AppModel: ObservableObject {
+    enum AppSheet: Identifiable {
+        case invite
+        case join(String?)
+        case computer
+
+        var id: String {
+            switch self {
+            case .invite: return "invite"
+            case .join(let c): return "join-\(c ?? "")"
+            case .computer: return "computer"
+            }
+        }
+    }
+
     @Published var token: String? {
         didSet { UserDefaults.standard.set(token, forKey: "token") }
     }
@@ -12,9 +26,9 @@ final class AppModel: ObservableObject {
     @Published var mode: String {
         didSet { UserDefaults.standard.set(mode, forKey: "mode") }
     }
-    @Published var serverURL: String {
-        didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
-    }
+    /// The sheet over the whole app: invite friends, join a round, use on a computer.
+    /// It is here, not on a screen, because a change of mode makes the round screen again.
+    @Published var sheet: AppSheet?
     @Published var screenTimeStatus: AuthorizationStatus = AuthorizationCenter.shared.authorizationStatus
     @Published var reminderOn: Bool {
         didSet { UserDefaults.standard.set(reminderOn, forKey: "reminderOn"); Task { await updateReminder() } }
@@ -28,9 +42,9 @@ final class AppModel: ObservableObject {
         token = d.string(forKey: "token")
         // Solo is the default. A player from an older version who has a key stays in group mode.
         mode = d.string(forKey: "mode") ?? (d.string(forKey: "token") != nil ? "server" : "local")
-        serverURL = d.string(forKey: "serverURL")
-            ?? (Bundle.main.object(forInfoDictionaryKey: "PGApiBaseURL") as? String)
-            ?? "https://golf.example.com"
+        // An older version kept a server address that the player typed. The
+        // build sets the server now (Debug: dev.phonegolf.com, Release: phonegolf.com).
+        d.removeObject(forKey: "serverURL")
         reminderOn = d.object(forKey: "reminderOn") as? Bool ?? true
         reminderHour = d.object(forKey: "reminderHour") as? Int ?? 9
 
@@ -50,8 +64,44 @@ final class AppModel: ObservableObject {
 
     private var statusWatch: AnyCancellable?
 
-    var api: Api {
-        Api(baseURL: URL(string: serverURL) ?? URL(string: "https://golf.example.com")!, token: token)
+    /// The Phone Golf server of this build. Config/Debug.xcconfig and Config/Release.xcconfig set it.
+    let serverURL: URL = {
+        let s = Bundle.main.object(forInfoDictionaryKey: "PGApiBaseURL") as? String
+        return s.flatMap(URL.init(string:)) ?? URL(string: "https://phonegolf.com")!
+    }()
+
+    /// The host of the invite links. Universal Links open the app for this host.
+    let linkHost: String = Bundle.main.object(forInfoDictionaryKey: "PGLinkHost") as? String ?? "phonegolf.com"
+
+    var api: Api { Api(baseURL: serverURL, token: token) }
+
+    /// The link that a friend taps to join the round of this group.
+    /// The invite link: the round on the server of this build. The server
+    /// gives the web page of the link, and its QR code.
+    func inviteURL(_ group: GolfGroup) -> URL {
+        serverURL.appendingPathComponent("r/\(group.inviteCode)")
+    }
+
+    /// The QR code of the invite link, as a PNG from the server.
+    func inviteQR(_ group: GolfGroup) -> URL {
+        serverURL.appendingPathComponent("r/\(group.inviteCode)/qr.png")
+    }
+
+    /// The invite code in a link (https://phonegolf.com/r/ABC234, phonegolf://r/ABC234) or in typed text.
+    /// The link can be inside other text, for example a message from a friend.
+    static func inviteCode(in text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = t.range(of: #"(?:^|/|phonegolf:/*)r/([A-Za-z0-9]{4,12})\b"#, options: .regularExpression) {
+            let link = t[r]
+            return link[link.index(link.lastIndex(of: "/")!, offsetBy: 1)...].uppercased()
+        }
+        let code = t.uppercased().filter { $0.isLetter || $0.isNumber }
+        return code.count >= 4 && code.count <= 12 ? code : nil
+    }
+
+    /// An invite link opened the app.
+    func open(_ url: URL) {
+        if let code = Self.inviteCode(in: url.absoluteString) { sheet = .join(code) }
     }
 
     var isLocal: Bool { mode == "local" }
@@ -64,25 +114,70 @@ final class AppModel: ObservableObject {
     /// True when this phone has a solo card.
     var hasSolo: Bool { LocalBackend.exists }
 
-    /// Quick start: a solo player and a round that starts today. No server.
-    func startSolo(name: String = "Me", handicap: Int) async throws {
+    /// Quick start: a solo player and a round on this course that starts today. No server.
+    func startSolo(name: String = "Me", handicap: Int, layout: Layout) async throws {
         try LocalBackend.create(name: name, handicap: handicap)
-        try await startSoloRound()
+        _ = try await LocalBackend.shared.createCourse(groupId: LocalBackend.groupId, layout: layout, startDate: Fmt.day(Date()))
         mode = "local"
     }
 
-    /// Starts the next solo round today: "Round 1", "Round 2", ...
-    func startSoloRound() async throws {
-        let n = (try await LocalBackend.shared.groups().first?.courses.count ?? 0) + 1
-        _ = try await LocalBackend.shared.createCourse(
-            groupId: LocalBackend.groupId, name: "Round \(n)", startDate: Fmt.day(Date()), weekdayPar: 0, weekendPar: 0)
-    }
-
-    /// Changes to group mode with this player key. The solo card stays on the phone.
-    func playWithGroup(token: String, serverURL: String? = nil) {
-        if let serverURL { self.serverURL = serverURL }
+    /// Changes to the shared round with this player key. The solo card stays on the phone.
+    func playWithGroup(token: String) {
         self.token = token
         mode = "server"
+    }
+
+    /// The player key on the server. Makes a player when there is none.
+    private func ensurePlayer(name: String) async throws -> String {
+        if let token {
+            do {
+                _ = try await Api(baseURL: serverURL, token: token).me()
+                return token
+            } catch let e as ApiError where e.status == 401 {
+                // The server does not know this key (for example, a different server). Make a new player.
+            }
+        }
+        let (_, t) = try await Api(baseURL: serverURL, token: nil).createPlayer(name: name)
+        // Keep the key now. If the next step fails, a second try uses the same player.
+        token = t
+        return t
+    }
+
+    /// Puts the solo round on the server, so that friends can join it and the
+    /// website can show it. The holes, the start day and the handicap stay. The
+    /// counts that the player typed go too. Pickups that only Screen Time has
+    /// show in grey until the player signs for them. The solo card stays on the phone.
+    func goOnline(name: String) async throws {
+        guard let round = try await LocalBackend.shared.export() else {
+            throw ApiError(status: 400, message: "Tee off first. Then you can invite friends.")
+        }
+        let key = try await ensurePlayer(name: name)
+        let server = Api(baseURL: serverURL, token: key)
+        if (try? await server.me())?.name != name { _ = try? await server.rename(name) }
+        // One round at a time: leave an older shared round that is not finished.
+        try await leaveOpenRounds(server, except: nil)
+        _ = try await server.startRound(layout: round.layout.id, startDate: round.startDate, handicap: round.handicap,
+                                        difficulty: round.difficulty)
+        for s in round.scores { try? await server.putScore(date: s.date, count: s.count) }
+        playWithGroup(token: key)
+    }
+
+    /// Joins the round of an invite. A player plays one round at a time, thus the
+    /// player leaves each other round that is not finished.
+    func join(code: String, name: String, handicap: Int) async throws {
+        let key = try await ensurePlayer(name: name)
+        let server = Api(baseURL: serverURL, token: key)
+        let joined = try await server.joinGroup(code: code, handicap: handicap)
+        try await leaveOpenRounds(server, except: joined.id)
+        playWithGroup(token: key)
+    }
+
+    /// Leaves each group that has a round that is not finished. A finished round stays in the history.
+    private func leaveOpenRounds(_ server: Api, except: String?) async throws {
+        for g in try await server.groups() where g.id != except
+            && g.courses.contains(where: { $0.status != "finished" }) {
+            try await server.leaveGroup(g.id)
+        }
     }
 
     /// Goes back to the solo card. Does not sign out of the server.

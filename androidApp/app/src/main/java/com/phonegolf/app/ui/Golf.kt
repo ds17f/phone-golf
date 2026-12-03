@@ -182,7 +182,7 @@ fun PaperScorecard(b: Leaderboard, meId: String?, today: String) {
         Totals(b.cards, meId)
         Legend()
         Text(
-            "Numbers are literal unlocks or pickups. Target = handicap + par.",
+            "Numbers are literal unlocks or pickups. Under the target is −1, 25% under is −2. ${difficultyText(b.course.difficulty)}",
             color = Golf.PaperMuted, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
         )
     }
@@ -301,16 +301,16 @@ private fun Num(text: String, bold: Boolean = false, color: Color = Golf.PaperIn
     Text(text, color = color, fontFamily = Mono, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.SemiBold, fontSize = size.sp, maxLines = 1, softWrap = false)
 }
 
-/** The count, circled (pill) when under the target, boxed when over. Doubled at 10 or more. */
+/** The count, circled (pill) when under the target, boxed when over. Doubled at -2 and +2 (25% or more). */
 @Composable
 fun ScoreMark(h: HoleResult) {
     val gross = h.gross ?: return
     val t = h.toPar ?: 0
     val pill = RoundedCornerShape(50)
     val (color, shape: Shape?, double) = when {
-        t <= -10 -> Triple(Golf.Red, pill, true)
+        t <= -2 -> Triple(Golf.Red, pill, true)
         t < 0 -> Triple(Golf.Red, pill, false)
-        t >= 10 -> Triple(Golf.PaperInk, RectangleShape, true)
+        t >= 2 -> Triple(Golf.PaperInk, RectangleShape, true)
         t > 0 -> Triple(Golf.PaperInk, RectangleShape, false)
         else -> Triple(Golf.PaperInk, null, false)
     }
@@ -318,7 +318,7 @@ fun ScoreMark(h: HoleResult) {
 }
 
 @Composable
-private fun Mark(text: String, color: Color, shape: Shape?, double: Boolean) {
+internal fun Mark(text: String, color: Color, shape: Shape?, double: Boolean) {
     var m = Modifier.wrapContentWidth(unbounded = true).heightIn(min = 20.dp).widthIn(min = 20.dp)
     if (shape != null && double) m = m.border(1.dp, color, shape).padding(1.5.dp)
     if (shape != null) m = m.border(1.dp, color, shape)
@@ -335,9 +335,10 @@ private fun Legend() {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Mark("12", Golf.Red, RoundedCornerShape(50), false); LegendText("under")
-        Mark("40", Golf.PaperInk, RectangleShape, false); LegendText("over")
-        Mark("8", Golf.Red, RoundedCornerShape(50), true); LegendText("10+")
+        Mark("6", Golf.Red, RoundedCornerShape(50), true); LegendText("−2")
+        Mark("8", Golf.Red, RoundedCornerShape(50), false); LegendText("−1")
+        Mark("10", Golf.PaperInk, RectangleShape, false); LegendText("+1")
+        Mark("12", Golf.PaperInk, RectangleShape, true); LegendText("+2")
     }
 }
 

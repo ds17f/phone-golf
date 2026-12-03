@@ -2,6 +2,7 @@ package com.phonegolf.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,9 +20,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
@@ -39,9 +42,11 @@ sealed interface Screen {
     /** The Round screen: the scorecard. */
     data object Home : Screen
     data object Settings : Screen
+    data object HowTo : Screen
     data class Group(val id: String) : Screen
     data class Course(val id: String) : Screen
-    data class GroupFlow(val join: Boolean) : Screen
+    data object Invite : Screen
+    data class Join(val code: String?) : Screen
 }
 
 /** Simple back stack. The app has a few screens, so no navigation library. */
@@ -54,7 +59,7 @@ class Nav {
 }
 
 @Composable
-fun PhoneGolfApp() {
+fun PhoneGolfApp(inviteCode: String? = null, onInviteShown: () -> Unit = {}) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     // Prefs is not observable. Bump [epoch] after any change of mode, login or solo data.
@@ -62,14 +67,28 @@ fun PhoneGolfApp() {
     val nav = remember { Nav() }
     val changed: () -> Unit = { nav.reset(); epoch++ }
     val signedIn = remember(epoch) { prefs.isSignedIn }
-    var welcomeGroup by remember { mutableStateOf(false) }
+    // The first screen opens "How to play" on its own back stack.
+    val welcomeNav = remember { Nav() }
+
+    // An invite link opened the app: show the round of the link.
+    LaunchedEffect(inviteCode) {
+        if (inviteCode != null) {
+            (if (prefs.isSignedIn) nav else welcomeNav).push(Screen.Join(inviteCode))
+            onInviteShown()
+        }
+    }
 
     if (!signedIn) {
-        if (welcomeGroup) {
-            BackHandler { welcomeGroup = false }
-            GroupFlowScreen(prefs, startJoin = true, onBack = { welcomeGroup = false }, onDone = { welcomeGroup = false; changed() })
-        } else {
-            WelcomeScreen(prefs, onGroup = { welcomeGroup = true }, onDone = changed)
+        when (val s = welcomeNav.current) {
+            Screen.HowTo -> {
+                BackHandler { welcomeNav.pop() }
+                HowToScreen(welcomeNav)
+            }
+            is Screen.Join -> {
+                BackHandler { welcomeNav.pop() }
+                JoinScreen(prefs, welcomeNav, s.code, onDone = { welcomeNav.reset(); changed() })
+            }
+            else -> WelcomeScreen(prefs, onGroup = { welcomeNav.push(Screen.Join(null)) }, onHowTo = { welcomeNav.push(Screen.HowTo) }, onDone = changed)
         }
         return
     }
@@ -78,9 +97,11 @@ fun PhoneGolfApp() {
         when (val s = nav.current) {
             Screen.Home -> RoundScreen(prefs, nav)
             Screen.Settings -> SettingsScreen(prefs, nav, onChanged = changed)
+            Screen.HowTo -> HowToScreen(nav)
             is Screen.Group -> GroupScreen(prefs, nav, s.id)
             is Screen.Course -> CourseScreen(prefs, nav, s.id)
-            is Screen.GroupFlow -> GroupFlowScreen(prefs, s.join, onBack = { nav.pop() }, onDone = changed)
+            Screen.Invite -> InviteScreen(prefs, nav, onChanged = changed)
+            is Screen.Join -> JoinScreen(prefs, nav, s.code, onDone = changed)
         }
     }
 }
@@ -91,6 +112,11 @@ fun AppScaffold(
     title: String,
     nav: Nav,
     showSettings: Boolean = false,
+    /** The left of the bar when there is no back arrow: the Invite button of the round. */
+    leading: (@Composable () -> Unit)? = null,
+    /** With a value, a pull down on the list loads it again. */
+    onRefresh: (() -> Unit)? = null,
+    refreshing: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     Scaffold(
@@ -102,7 +128,7 @@ fun AppScaffold(
                         IconButton(onClick = { nav.pop() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
-                    }
+                    } else leading?.invoke()
                 },
                 actions = {
                     if (showSettings) {
@@ -114,12 +140,19 @@ fun AppScaffold(
             )
         },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
+        val list = @Composable {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content,
+            )
+        }
+        if (onRefresh != null) {
+            PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) { list() }
+        } else {
+            Box(Modifier.fillMaxSize().padding(padding)) { list() }
+        }
     }
 }
 

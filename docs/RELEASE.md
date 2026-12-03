@@ -47,7 +47,7 @@ Thus, set the display before you make a screenshot:
 | Variable              | Use                                                        |
 | --------------------- | ---------------------------------------------------------- |
 | `IOS_TEAM_ID`         | The Apple team ID. The iOS release needs it.                |
-| `API_BASE_URL`        | Optional. The server address in the store apps. The default is `https://phonegolf.makersundays.com`. |
+| `API_BASE_URL`        | Optional. The server address in the store apps. The default is `https://phonegolf.com`. |
 | `PLAY_RELEASE_STATUS` | Optional. The default is `draft`. Set it to `completed` after the app is public in Google Play. |
 | `LINUX_RUNNER`        | Optional. The label of your own Linux runner.               |
 | `MACOS_RUNNER`        | Optional. The label of your own Mac runner.                 |

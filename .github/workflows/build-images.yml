@@ -9,6 +9,7 @@ on:
     paths:
       - "api/**"
       - "web/**"
+      - "courses/**"
       - "Dockerfile"
       - ".dockerignore"
       - ".github/workflows/build-images.yml"

@@ -86,11 +86,6 @@ struct Api {
         return r.group
     }
 
-    func createGroup(name: String, handicap: Int) async throws -> GolfGroup {
-        let r: GroupResponse = try await send("POST", "api/groups", body: ["name": name, "handicap": handicap])
-        return r.group
-    }
-
     func joinGroup(code: String, handicap: Int) async throws -> GolfGroup {
         let r: GroupResponse = try await send("POST", "api/groups/join", body: ["code": code, "handicap": handicap])
         return r.group
@@ -112,12 +107,42 @@ struct Api {
 
     private struct CourseResponse: Decodable { let course: Course }
 
-    func createCourse(groupId: String, name: String, startDate: String, weekdayPar: Int, weekendPar: Int) async throws -> Course {
+    /// The next round of a group, on a real course. The friends of the group are in it.
+    func createCourse(groupId: String, layout: Layout, startDate: String) async throws -> Course {
         let r: CourseResponse = try await send(
-            "POST", "api/groups/\(groupId)/courses",
-            body: ["name": name, "startDate": startDate, "weekdayPar": weekdayPar, "weekendPar": weekendPar]
+            "POST", "api/groups/\(groupId)/courses", body: ["layout": layout.id, "startDate": startDate]
         )
         return r.course
+    }
+
+    func setDifficulty(courseId: String, difficulty: String) async throws {
+        let _: Empty = try await send("PUT", "api/courses/\(courseId)/difficulty", body: ["difficulty": difficulty])
+    }
+
+    private struct RoundResponse: Decodable { let group: GolfGroup; let course: Course }
+
+    /// A new round with no friends yet. The group has the invite code.
+    func startRound(layout: String, startDate: String, handicap: Int, difficulty: String = "normal") async throws -> (GolfGroup, Course) {
+        let r: RoundResponse = try await send(
+            "POST", "api/rounds",
+            body: ["layout": layout, "startDate": startDate, "handicap": handicap, "difficulty": difficulty] as [String: Any]
+        )
+        return (r.group, r.course)
+    }
+
+    // MARK: invites and the website
+
+    private struct InviteResponse: Decodable { let invite: Invite }
+
+    /// What an invite link shows. It needs no player key.
+    func invite(code: String) async throws -> Invite {
+        let r: InviteResponse = try await send("GET", "api/invites/\(code)")
+        return r.invite
+    }
+
+    /// A code that signs a browser in as this player. It works one time, for 10 minutes.
+    func loginCode() async throws -> LoginCode {
+        try await send("POST", "api/login-codes")
     }
 
     func leaderboard(courseId: String) async throws -> Leaderboard {

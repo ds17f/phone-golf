@@ -23,9 +23,8 @@ class Prefs(context: Context) {
         get() = sp.getString("token", null)
         set(v) = sp.edit().putString("token", v).apply()
 
-    var serverUrl: String
-        get() = sp.getString("serverUrl", null) ?: BuildConfig.API_BASE_URL
-        set(v) = sp.edit().putString("serverUrl", v.trim().trimEnd('/')).apply()
+    /** The server is set by the build (Debug: dev or this computer, Release: phonegolf.com), not by the player. */
+    val serverUrl: String get() = BuildConfig.API_BASE_URL.trimEnd('/')
 
     var lastSyncMillis: Long
         get() = sp.getLong("lastSync", 0L)
@@ -51,12 +50,9 @@ class Prefs(context: Context) {
         mode = "local"
     }
 
-    /** Starts a new 18-day solo round today, with par 0. Names it "Round N". */
-    suspend fun startSoloRound(): Course {
-        val b = LocalBackend(localFile)
-        val n = b.groups().first().courses.size
-        return b.createCourse(LocalBackend.GROUP_ID, nextRoundName(n), LocalDate.now(), 0, 0)
-    }
+    /** Starts a new 18-day solo round today, on a course of the catalog. */
+    suspend fun startSoloRound(layout: Layout): Course =
+        LocalBackend(localFile).createRound(LocalBackend.GROUP_ID, layout, LocalDate.now())
 
     /** The player is in a group now. Keeps the solo data. */
     fun signInToServer(newToken: String) {

@@ -1,0 +1,6 @@
+// Release builds (TestFlight, App Store) use the public server.
+PG_API_BASE_URL = https:/$()/phonegolf.com
+PG_LINK_HOST = phonegolf.com
+PG_LOCAL_NETWORK_REASON =
+
+#include "Base.xcconfig"

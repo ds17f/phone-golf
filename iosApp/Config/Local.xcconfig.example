@@ -4,5 +4,8 @@
 // The 10-character team ID from developer.apple.com, under Membership.
 DEVELOPMENT_TEAM = ABCDE12345
 
-// Optional: a different API address for this computer.
-//PG_API_BASE_URL = https:/$()/golf.example.com
+// Optional: a different API address for Debug builds. The default is
+// https://dev.phonegolf.com. For the API on your computer (make api-dev), use
+// the name of the computer on the local network. The phone and the computer
+// must be on the same Wi-Fi. Invite links still open dev.phonegolf.com.
+//PG_API_BASE_URL = http:/$()/my-computer.local:3100

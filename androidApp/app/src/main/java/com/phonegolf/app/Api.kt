@@ -97,6 +97,28 @@ class Api(private val baseUrl: String, private val token: String?) : Backend {
             )!!.getJSONObject("course"),
         )
 
+    /** A new round with a new group. The player can then invite friends. */
+    suspend fun startRound(layout: String, startDate: LocalDate, handicap: Int, difficulty: String): Pair<Group, Course> {
+        val r = request(
+            "POST", "/api/rounds",
+            json("layout" to layout, "startDate" to startDate.toString(), "handicap" to handicap, "difficulty" to difficulty),
+        )!!
+        return parseGroup(r.getJSONObject("group")) to parseCourse(r.getJSONObject("course"))
+    }
+
+    /** What an invite link shows. It needs no player key. */
+    suspend fun invite(code: String): Invite = parseInvite(request("GET", "/api/invites/$code")!!.getJSONObject("invite"))
+
+    override suspend fun createRound(groupId: String, layout: Layout, startDate: LocalDate): Course =
+        parseCourse(
+            request("POST", "/api/groups/$groupId/courses", json("layout" to layout.id, "startDate" to startDate.toString()))!!
+                .getJSONObject("course"),
+        )
+
+    override suspend fun setDifficulty(courseId: String, difficulty: String) {
+        request("PUT", "/api/courses/$courseId/difficulty", json("difficulty" to difficulty))
+    }
+
     override suspend fun leaderboard(courseId: String): Leaderboard =
         parseLeaderboard(request("GET", "/api/courses/$courseId/leaderboard")!!)
 }

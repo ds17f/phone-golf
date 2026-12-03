@@ -16,6 +16,8 @@ COPY api/package.json api/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY --from=build /app/api/dist ./dist
 COPY web /app/web
+# The courses and their pars (catalog.ts reads ../../courses from dist/).
+COPY courses /app/courses
 RUN mkdir -p /app/data && chown -R node:node /app/data
 USER node
 EXPOSE 3000

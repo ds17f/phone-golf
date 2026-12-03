@@ -20,5 +20,9 @@ interface Backend {
     suspend fun handicap(groupId: String): HandicapInfo
     suspend fun setHandicap(groupId: String, value: Int, source: String)
     suspend fun createCourse(groupId: String, name: String, startDate: LocalDate, weekdayPar: Int, weekendPar: Int): Course
+    /** A new round of a group on a course of the catalog. The difficulty stays the same as the last round. */
+    suspend fun createRound(groupId: String, layout: Layout, startDate: LocalDate): Course
+    /** Changes the difficulty of a round from tomorrow. */
+    suspend fun setDifficulty(courseId: String, difficulty: String)
     suspend fun leaderboard(courseId: String): Leaderboard
 }

@@ -1,11 +1,15 @@
 # Puts an image that build-images.yml pushed (tag = short SHA of the ref) on
 # the public server, and starts the container. The server is the deadly box.
-# deadly's Caddy publishes the container at phonegolf.makersundays.com
-# (deadly-monorepo, docs/docs/developer/hosting-phone-golf.md).
+# deadly's Caddy publishes the containers (deadly-monorepo,
+# docs/docs/developer/hosting-phone-golf.md):
+#   target prod: phone-golf     at phonegolf.com
+#   target dev:  phone-golf-dev at dev.phonegolf.com (the server of debug builds)
 #
-# Start: `make publish` (or `gh workflow run deploy.yml`).
-# Settings: the repository variable PROD_HOST (the IP address of the box) and
-# the secret SSH_PRIVATE_KEY (the key of the `deploy` user).
+# Start: `make publish` (prod) or `make publish-dev` (dev).
+# Settings: the repository variable PROD_HOST (the IP address of the box), the
+# secret SSH_PRIVATE_KEY (the key of the `deploy` user), and optionally
+# APPLE_APP_IDS and ANDROID_CERT_SHA256 for the invite links, and APP_STORE_URL
+# and PLAY_STORE_URL for the homepage (see README).
 name: deploy
 
 on:
@@ -14,9 +18,14 @@ on:
       ref:
         description: Git ref to deploy (build-images.yml must have built its short SHA)
         default: main
+      target:
+        description: prod (phonegolf.com) or dev (dev.phonegolf.com)
+        type: choice
+        options: [prod, dev]
+        default: prod
 
 concurrency:
-  group: deploy-prod
+  group: deploy-${{ inputs.target }}
   cancel-in-progress: false
 
 permissions:
@@ -24,7 +33,8 @@ permissions:
   packages: read
 
 env:
-  APP_DIR: /opt/phone-golf
+  APP_DIR: ${{ inputs.target == 'dev' && '/opt/phone-golf-dev' || '/opt/phone-golf' }}
+  CONTAINER: ${{ inputs.target == 'dev' && 'phone-golf-dev' || 'phone-golf' }}
   SERVER: deploy@${{ vars.PROD_HOST }}
 
 jobs:
@@ -67,8 +77,14 @@ jobs:
         env:
           IMAGE_TAG: ${{ steps.tag.outputs.sha }}
           REPO: ${{ github.repository }}
+          APPLE_APP_IDS: ${{ vars.APPLE_APP_IDS }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+          APP_STORE_URL: ${{ vars.APP_STORE_URL }}
+          PLAY_STORE_URL: ${{ vars.PLAY_STORE_URL }}
         run: |
-          printf '%s\n' "IMAGE_TAG=${IMAGE_TAG}" "REGISTRY=ghcr.io/${REPO}" \
+          printf '%s\n' "IMAGE_TAG=${IMAGE_TAG}" "REGISTRY=ghcr.io/${REPO}" "CONTAINER_NAME=${CONTAINER}" \
+            "APPLE_APP_IDS=${APPLE_APP_IDS}" "ANDROID_CERT_SHA256=${ANDROID_CERT_SHA256}" \
+            "APP_STORE_URL=${APP_STORE_URL}" "PLAY_STORE_URL=${PLAY_STORE_URL}" \
             | ssh -i ~/.ssh/id_deploy "$SERVER" "cat > $APP_DIR/.env && chmod 600 $APP_DIR/.env"
 
       - name: Copy the compose file
@@ -90,14 +106,14 @@ jobs:
 
       - name: Health check (in the container)
         run: |
-          ssh -i ~/.ssh/id_deploy "$SERVER" '
+          ssh -i ~/.ssh/id_deploy "$SERVER" "CONTAINER=$CONTAINER;" '
             for i in $(seq 1 30); do
-              if docker exec phone-golf node -e "fetch(\"http://127.0.0.1:3000/api/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then
+              if docker exec "$CONTAINER" node -e "fetch(\"http://127.0.0.1:3000/api/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then
                 echo healthy; exit 0
               fi
               sleep 2
             done
-            echo "health check failed"; docker logs --tail 50 phone-golf; exit 1'
+            echo "health check failed"; docker logs --tail 50 "$CONTAINER"; exit 1'
 
       - name: Log the box out of GHCR
         if: always()

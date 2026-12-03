@@ -64,9 +64,11 @@ describe("api", () => {
     const lb = await call("GET", `/api/courses/${courseId}/leaderboard`, bob);
     expect(lb.status).toBe(200);
     const [first, second] = lb.body.leaderboard;
-    // Alice: (52-40-10) + (41-40-5) = 2 + -4 = -2 ; Bob: 25-20-10 = -5
-    expect(first).toMatchObject({ name: "Bob", thru: 1, totalToPar: -5 });
-    expect(second).toMatchObject({ name: "Alice", thru: 2, totalToPar: -2 });
+    // Par 5 and more: the target is the handicap.
+    // Alice: 52 on 40 is 30% over (+2), 41 on 40 is over (+1): +3. Bob: 25 on 20 is 25% over: +2.
+    expect(first).toMatchObject({ name: "Bob", thru: 1, totalToPar: 2 });
+    expect(second).toMatchObject({ name: "Alice", thru: 2, totalToPar: 3 });
+    expect(second.holes[0]).toMatchObject({ target: 40, toPar: 2 });
     expect(lb.body.holes[1]).toMatchObject({ hole: 2, date: "2026-11-14", par: 5 });
   });
 
@@ -175,5 +177,187 @@ describe("api", () => {
     const b = await newPlayer("B");
     const join = await call("POST", "/api/groups/join", b, { code: g.body.group.inviteCode, handicap: 10 });
     expect(join.status).toBe(404);
+  });
+
+  it("lists the course catalog with 18 pars for each course", async () => {
+    const r = await call("GET", "/api/catalog");
+    expect(r.status).toBe(200);
+    const sawgrass = r.body.courses.find((c: { id: string }) => c.id === "sawgrass");
+    expect(sawgrass.pars).toHaveLength(18);
+    expect(sawgrass.pars.reduce((a: number, b: number) => a + b, 0)).toBe(72);
+  });
+
+  it("starts a round on a real course, and a friend joins with the invite link", async () => {
+    const ann = await newPlayer("Ann", "ios");
+    const r = await call("POST", "/api/rounds", ann, { layout: "sawgrass", startDate: "2026-11-12", handicap: 76 });
+    expect(r.status).toBe(201);
+    expect(r.body.course).toMatchObject({ name: "Sawdust Stadium", layout: "sawgrass", currentHole: 3 });
+    const code = r.body.group.inviteCode;
+
+    // The invite page works with no key and shows no scores.
+    const inv = await call("GET", `/api/invites/${code.toLowerCase()}`);
+    expect(inv.status).toBe(200);
+    expect(inv.body.invite).toMatchObject({ host: "Ann", players: ["Ann"], course: { name: "Sawdust Stadium", currentHole: 3 } });
+    expect((await call("GET", "/api/invites/NOPE99")).status).toBe(404);
+
+    const ben = await newPlayer("Ben", "web");
+    expect((await call("POST", "/api/groups/join", ben, { code, handicap: 60 })).status).toBe(200);
+    await call("PUT", "/api/scores/2026-11-14", ben, { count: 47, metric: "pickups", source: "manual" });
+    const lb = await call("GET", `/api/courses/${r.body.course.id}/leaderboard`, ann);
+    // Hole 3 of Sawgrass is a par 3: target 80% of 60 = 48. 47 is under: -1.
+    expect(lb.body.holes.map((h: { par: number }) => h.par).slice(0, 3)).toEqual([4, 5, 3]);
+    expect(lb.body.leaderboard[0]).toMatchObject({ name: "Ben", totalToPar: -1 });
+
+    // The next round goes in the same group, so the friends stay.
+    const next = await call("POST", `/api/groups/${r.body.group.id}/courses`, ben, { layout: "augusta", startDate: "2026-11-30" });
+    expect(next.status).toBe(201);
+    expect(next.body.course).toMatchObject({ name: "Augustus Regional", status: "upcoming" });
+    expect((await call("POST", "/api/rounds", ann, { layout: "nope", startDate: TODAY, handicap: 1 })).status).toBe(400);
+  });
+
+  it("scales each day by its par for the handicap suggestion", async () => {
+    const t = await newPlayer("A");
+    const r = await call("POST", "/api/rounds", t, { layout: "sawgrass", startDate: "2026-11-10", handicap: 50 });
+    // Holes 1-4 of Sawgrass: par 4, 5, 3, 4.
+    for (const [d, n] of [["2026-11-10", 36], ["2026-11-11", 40], ["2026-11-12", 32], ["2026-11-13", 72]] as const) {
+      await call("PUT", `/api/scores/${d}`, t, { count: n, metric: "pickups", source: "manual" });
+    }
+    const h = await call("GET", `/api/groups/${r.body.group.id}/handicap`, t);
+    // Each day divided by its target percent (90, 100, 80, 90): 40, 40, 40, 80. The best half: 40 and 40.
+    expect(h.body.suggestion).toMatchObject({ value: 40, daysUsed: 2 });
+  });
+
+  it("changes the difficulty of a round from the next day", async () => {
+    const ann = await newPlayer("Ann");
+    const r = await call("POST", "/api/rounds", ann, { layout: "sawgrass", startDate: "2026-11-12", handicap: 80, difficulty: "hard" });
+    expect(r.body.course).toMatchObject({ difficulty: "hard" });
+    const id = r.body.course.id;
+    // Hole 3 (today, ${TODAY}) is a par 3: hard is 60% of 80.
+    let lb = await call("GET", `/api/courses/${id}/leaderboard`, ann);
+    expect(lb.body.leaderboard[0].holes[2]).toMatchObject({ par: 3, difficulty: "hard", target: 48 });
+
+    const ben = await newPlayer("Ben");
+    await call("POST", "/api/groups/join", ben, { code: r.body.group.inviteCode, handicap: 50 });
+    expect((await call("PUT", `/api/courses/${id}/difficulty`, ben, { difficulty: "easy" })).status).toBe(403);
+    expect((await call("PUT", `/api/courses/${id}/difficulty`, ann, { difficulty: "silly" })).status).toBe(400);
+
+    const ch = await call("PUT", `/api/courses/${id}/difficulty`, ann, { difficulty: "easy" });
+    expect(ch.body).toEqual({ difficulty: "easy", effectiveDate: "2026-11-15" });
+    lb = await call("GET", `/api/courses/${id}/leaderboard`, ann);
+    const holes = lb.body.leaderboard[0].holes;
+    expect(holes[2]).toMatchObject({ difficulty: "hard", target: 48 }); // today stays
+    expect(holes[3]).toMatchObject({ par: 4, difficulty: "easy", target: 76 }); // 95% of 80
+    expect(lb.body.course.difficulty).toBe("easy");
+
+    // The next round of the group keeps the difficulty.
+    const next = await call("POST", `/api/groups/${r.body.group.id}/courses`, ann, { layout: "augusta", startDate: "2026-11-30" });
+    expect(next.body.course).toMatchObject({ difficulty: "easy" });
+  });
+
+  it("signs a browser in with a one-time code from the app", async () => {
+    const app1 = await newPlayer("Ann", "ios");
+    const c = await call("POST", "/api/login-codes", app1);
+    expect(c.status).toBe(201);
+    expect(c.body.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+
+    const login = await call("POST", "/api/login", undefined, { code: c.body.code.toLowerCase().replace("-", " ") });
+    expect(login.status).toBe(200);
+    expect(login.body.player.name).toBe("Ann");
+    const web = login.body.token as string;
+    expect((await call("GET", "/api/me", web)).body.player.name).toBe("Ann");
+
+    // One use only.
+    expect((await call("POST", "/api/login", undefined, { code: c.body.code })).status).toBe(401);
+
+    // The browser signs out. The key of the app still works.
+    expect((await call("DELETE", "/api/session", web)).status).toBe(204);
+    expect((await call("GET", "/api/me", web)).status).toBe(401);
+    expect((await call("GET", "/api/me", app1)).status).toBe(200);
+  });
+});
+
+describe("migration", () => {
+  it("adds the average par to the handicaps from before version 1", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { DatabaseSync } = await import("node:sqlite");
+    const path = join(mkdtempSync(join(tmpdir(), "golf-")), "db.sqlite");
+    const first = buildApp({ dbPath: path });
+    const p = await first.app.inject({ method: "POST", url: "/api/players", payload: { name: "Old", platform: "ios" } });
+    const r = await first.app.inject({
+      method: "POST", url: "/api/rounds", headers: { authorization: `Bearer ${p.json().token}`, "x-local-date": TODAY },
+      payload: { layout: "sawgrass", startDate: TODAY, handicap: 76 },
+    });
+    expect(r.statusCode).toBe(201);
+    first.db.exec("PRAGMA user_version = 0"); // As before the change.
+    first.db.close();
+    buildApp({ dbPath: path }).db.close();
+    const db = new DatabaseSync(path);
+    expect(db.prepare("SELECT value FROM handicaps").get()).toMatchObject({ value: 80 });
+    expect(db.prepare("PRAGMA user_version").get()).toMatchObject({ user_version: 1 });
+    db.close();
+  });
+});
+
+describe("links", () => {
+  it("serves the Universal Links file only when app ids are set", async () => {
+    expect((await app.inject({ url: "/.well-known/apple-app-site-association" })).statusCode).toBe(404);
+    const linked = buildApp({ dbPath: ":memory:", appleAppIds: ["TEAM.com.phonegolf.app"] }).app;
+    const res = await linked.inject({ url: "/.well-known/apple-app-site-association" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/application\/json/);
+    expect(res.json().applinks.details[0]).toMatchObject({ appIDs: ["TEAM.com.phonegolf.app"] });
+  });
+
+  it("sends a phone to its store with /get, and a computer to the homepage", async () => {
+    const stores = buildApp({
+      dbPath: ":memory:",
+      appStoreUrl: "https://apps.apple.com/app/id1",
+      playStoreUrl: "https://play.google.com/store/apps/details?id=com.phonegolf.app",
+    }).app;
+    const get = (ua: string) => stores.inject({ url: "/get", headers: { "user-agent": ua } });
+    expect((await get("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)")).headers.location).toBe("https://apps.apple.com/app/id1");
+    expect((await get("Mozilla/5.0 (Linux; Android 15; Pixel 9)")).headers.location).toMatch(/^https:\/\/play\.google\.com\//);
+    expect((await get("Mozilla/5.0 (X11; Linux x86_64)")).headers.location).toBe("/#get");
+    expect((await stores.inject({ url: "/api/apps" })).json()).toEqual({
+      ios: "https://apps.apple.com/app/id1",
+      android: "https://play.google.com/store/apps/details?id=com.phonegolf.app",
+    });
+    // No store link: a phone also goes to the homepage.
+    expect((await app.inject({ url: "/get", headers: { "user-agent": "iPhone" } })).headers.location).toBe("/#get");
+    expect((await app.inject({ url: "/api/apps" })).json()).toEqual({ ios: null, android: null });
+  });
+
+  it("serves a QR code of an invite link", async () => {
+    const png = await app.inject({ url: "/r/abc234/qr.png", headers: { host: "phonegolf.com", "x-forwarded-proto": "https" } });
+    expect(png.statusCode).toBe(200);
+    expect(png.headers["content-type"]).toBe("image/png");
+    expect(png.rawPayload.subarray(1, 4).toString()).toBe("PNG");
+    const svg = await app.inject({ url: "/r/ABC234/qr.svg" });
+    expect(svg.body).toContain("<svg");
+    expect((await app.inject({ url: "/r/ABC234/qr.gif" })).statusCode).toBe(404);
+    expect((await app.inject({ url: "/r/no!/qr.png" })).statusCode).toBe(404);
+  });
+
+  it("serves a QR code of /get for the host of the request", async () => {
+    const res = await app.inject({ url: "/get/qr.svg", headers: { host: "phonegolf.com", "x-forwarded-proto": "https" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/image\/svg\+xml/);
+    expect(res.body).toContain("<svg");
+  });
+
+  it("serves the invite page with a preview for chat apps", async () => {
+    const web = buildApp({ dbPath: ":memory:", webDir: new URL("../../web", import.meta.url).pathname }).app;
+    const p = await web.inject({ method: "POST", url: "/api/players", payload: { name: "Ann", platform: "ios" } });
+    const token = p.json().token;
+    const r = await web.inject({
+      method: "POST", url: "/api/rounds", headers: { authorization: `Bearer ${token}`, "x-local-date": TODAY },
+      payload: { layout: "pebble", startDate: TODAY, handicap: 70 },
+    });
+    const page = await web.inject({ url: `/r/${r.json().group.inviteCode}` });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain(`<meta property="og:title" content="Join Ann's round of Phone Golf">`);
+    expect(page.body).toContain("Rock Beach");
   });
 });

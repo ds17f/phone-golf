@@ -72,6 +72,11 @@ class LocalBackend(
 
     private fun courseInfo(c: JSONObject) =
         Scoring.courseInfo(c.getString("id"), c.getString("name"), LocalDate.parse(c.getString("startDate")), today())
+            .copy(layout = c.optString("layout").ifEmpty { null }, difficulty = difficultyOf(c, Scoring.HOLES - 1))
+
+    /** The difficulty of hole i (0 = hole 1). Old rounds have none: "normal". */
+    private fun difficultyOf(c: JSONObject, i: Int): String =
+        c.optJSONArray("difficulties")?.optString(i)?.ifEmpty { null } ?: "normal"
 
     private fun soloGroup(root: JSONObject): Group {
         val me = player(root)
@@ -132,12 +137,22 @@ class LocalBackend(
         val s = root.getJSONObject("scores")
         val from = t.minusDays(Scoring.SUGGESTION_WINDOW_DAYS).toString()
         val to = t.minusDays(1).toString()
-        val counts = s.keys().asSequence().filter { it in from..to }.map { s.getJSONObject(it).getInt("count") }.toList()
+        // Same rule as the server: each day scaled back from the target of that day.
+        val holeOn = mutableMapOf<String, Pair<Int, String>>()
+        for (c in courses(root).sortedBy { it.getString("startDate") }) {
+            val start = LocalDate.parse(c.getString("startDate"))
+            val pars = c.getJSONArray("pars")
+            for (i in 0 until pars.length()) holeOn[start.plusDays(i.toLong()).toString()] = pars.getInt(i) to difficultyOf(c, i)
+        }
+        val counts = s.keys().asSequence().filter { it in from..to }.map {
+            val h = holeOn[it] ?: (0 to "normal")
+            Scoring.normalDay(s.getJSONObject(it).getInt("count"), h.first, h.second)
+        }.toList()
         val sug = Scoring.suggest(counts)
         HandicapInfo(
             current = currentHandicap(root),
             suggestion = sug?.let { (v, used) ->
-                Suggestion(v, "Average of your best $used of the last ${counts.size} days you scored.")
+                Suggestion(v, "Average of your best $used of the last ${counts.size} days you scored, scaled by the target of each day.")
             },
             needsDays = if (sug == null) Scoring.SUGGESTION_MIN_DAYS - counts.size else 0,
         )
@@ -172,6 +187,33 @@ class LocalBackend(
         courseInfo(c)
     }
 
+    override suspend fun createRound(groupId: String, layout: Layout, startDate: LocalDate) = write { root ->
+        requireSolo(groupId)
+        // The next round keeps the difficulty of the last round.
+        val last = courses(root).maxByOrNull { it.getString("startDate") }
+        val level = last?.let { difficultyOf(it, Scoring.HOLES - 1) } ?: "normal"
+        val c = JSONObject()
+            .put("id", UUID.randomUUID().toString())
+            .put("name", layout.name)
+            .put("startDate", startDate.toString())
+            .put("pars", JSONArray(layout.pars))
+            .put("layout", layout.id)
+            .put("difficulties", JSONArray(List(layout.pars.size) { level }))
+        root.getJSONArray("courses").put(c)
+        courseInfo(c)
+    }
+
+    /** Same rule as the server: the holes after today get the new difficulty. */
+    override suspend fun setDifficulty(courseId: String, difficulty: String) = write { root ->
+        val c = courses(root).firstOrNull { it.getString("id") == courseId }
+            ?: throw ApiException(404, "Course not found")
+        val start = LocalDate.parse(c.getString("startDate"))
+        val n = c.getJSONArray("pars").length()
+        val t = today()
+        c.put("difficulties", JSONArray(List(n) { i -> if (start.plusDays(i.toLong()) > t) difficulty else difficultyOf(c, i) }))
+        Unit
+    }
+
     /** Solo only: changes the first day of a course. Each par stays with its hole number. */
     suspend fun moveCourse(courseId: String, startDate: LocalDate) = write { root ->
         val c = courses(root).firstOrNull { it.getString("id") == courseId }
@@ -186,7 +228,7 @@ class LocalBackend(
         val start = LocalDate.parse(c.getString("startDate"))
         val pars = c.getJSONArray("pars")
         val holes = (0 until pars.length()).map { i ->
-            Scoring.HoleDef(i + 1, start.plusDays(i.toLong()).toString(), pars.getInt(i))
+            Scoring.HoleDef(i + 1, start.plusDays(i.toLong()).toString(), pars.getInt(i), difficultyOf(c, i))
         }
         val s = root.getJSONObject("scores")
         val scores = holes.mapNotNull { h -> s.optJSONObject(h.date)?.let { h.date to it.getInt("count") } }.toMap()

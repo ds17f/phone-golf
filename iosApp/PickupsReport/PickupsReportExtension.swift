@@ -10,11 +10,11 @@ struct PickupsReportExtension: DeviceActivityReportExtension {
         TotalPickupsReport(context: .pickups) { config in
             PickupsView(config: config)
         }
-        ScorecardReport { pickups in
-            ScorecardReportView(pickups: pickups)
+        ScorecardReport { data in
+            ScorecardReportView(data: data)
         }
-        StripReport { pickups in
-            StripReportView(pickups: pickups)
+        StripReport { data in
+            StripReportView(data: data)
         }
         SignDayReport { pickups in
             SignDayView(pickups: pickups)
@@ -103,19 +103,27 @@ func pickupsByDay(_ data: DeviceActivityResults<DeviceActivityData>) async -> [S
     return days
 }
 
+/// The data of the round reports: the round from the app and the pickups.
+/// The round is read here, not in the view: when the app gives a new round
+/// (new scores of friends), the data changes and iOS draws the view again.
+struct RoundReportData {
+    let spec: CardSpec?
+    let pickups: [String: Int]
+}
+
 struct ScorecardReport: DeviceActivityReportScene {
     let context: DeviceActivityReport.Context = .scorecard
-    let content: ([String: Int]) -> ScorecardReportView
-    func makeConfiguration(representing data: DeviceActivityResults<DeviceActivityData>) async -> [String: Int] {
-        await pickupsByDay(data)
+    let content: (RoundReportData) -> ScorecardReportView
+    func makeConfiguration(representing data: DeviceActivityResults<DeviceActivityData>) async -> RoundReportData {
+        RoundReportData(spec: CardSpec.load(), pickups: await pickupsByDay(data))
     }
 }
 
 struct StripReport: DeviceActivityReportScene {
     let context: DeviceActivityReport.Context = .strip
-    let content: ([String: Int]) -> StripReportView
-    func makeConfiguration(representing data: DeviceActivityResults<DeviceActivityData>) async -> [String: Int] {
-        await pickupsByDay(data)
+    let content: (RoundReportData) -> StripReportView
+    func makeConfiguration(representing data: DeviceActivityResults<DeviceActivityData>) async -> RoundReportData {
+        RoundReportData(spec: CardSpec.load(), pickups: await pickupsByDay(data))
     }
 }
 
@@ -129,12 +137,12 @@ struct SignDayReport: DeviceActivityReportScene {
 
 /// The scoreboard strip, with the pickups of today and the round to par.
 struct StripReportView: View {
-    let pickups: [String: Int]
+    let data: RoundReportData
 
     var body: some View {
         Group {
-            if let spec = CardSpec.load() {
-                let live = spec.merged(with: pickups)
+            if let spec = data.spec {
+                let live = spec.merged(with: data.pickups)
                 ScoreStrip(course: live.course, card: live.leaderboard.first { $0.playerId == spec.meId }, today: spec.today)
                     .padding(.horizontal)
             }
@@ -169,11 +177,12 @@ struct SignDayView: View {
 /// The scorecard and the leaderboard, drawn by iOS. The card of the player has
 /// the Screen Time pickups. The app cannot read them.
 struct ScorecardReportView: View {
-    let pickups: [String: Int]
+    let data: RoundReportData
+    private var pickups: [String: Int] { data.pickups }
 
     var body: some View {
         Group {
-            if let spec = CardSpec.load() {
+            if let spec = data.spec {
                 // No scroll when the card fits the screen. If the card is a little
                 // too long, the compact card fits, and the legend is not cut.
                 ViewThatFits(in: .vertical) {

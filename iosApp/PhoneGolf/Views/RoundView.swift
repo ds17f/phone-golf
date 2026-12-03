@@ -3,7 +3,6 @@ import FamilyControls
 import SwiftUI
 
 enum Route: Hashable {
-    case group(String)
     case course(String)
     case settings
 }
@@ -41,10 +40,16 @@ struct RoundView: View {
     @State private var meId: String?
     @State private var error: String?
     @State private var sign: SignTarget?
-    @State private var groupSheet: GroupSheet.Mode?
+    @State private var pickCourse = false
     @State private var busy = false
     /// Changes when the round data changes. iOS then draws the report again.
     @State private var specVersion = 0
+    /// Changes with specVersion. It changes the filter of the report a little,
+    /// because iOS draws a report again only for a new filter.
+    @State private var reportRefresh = 0
+    /// The time of the last load from the server, for the Refresh line.
+    @State private var updated: Date?
+    @State private var refreshing = false
 
     private var today: String { Fmt.day(Date()) }
     private var myCard: PlayerCard? { board?.leaderboard.first { $0.playerId == meId } }
@@ -59,7 +64,7 @@ struct RoundView: View {
     var body: some View {
         Group {
             if let b = liveBoard {
-                let days = PickupsFilter.days(from: b.course.startDate, to: min(today, b.course.endDate))
+                let days = PickupsFilter.days(from: b.course.startDate, to: min(today, b.course.endDate), refresh: reportRefresh)
                 VStack(spacing: 0) {
                     DeviceActivityReport(.strip, filter: days)
                         .frame(height: 116)
@@ -83,6 +88,17 @@ struct RoundView: View {
             ToolbarItem(placement: .principal) {
                 Text("Phone Golf").font(.system(size: 19, weight: .bold, design: .serif))
             }
+            ToolbarItem(placement: .navigationBarLeading) {
+                // Friends join with a link. A solo round goes online first.
+                if let b = board, b.course.status != "finished" {
+                    Button { model.sheet = .invite } label: {
+                        Label("Invite", systemImage: "person.badge.plus").labelStyle(.titleAndIcon)
+                            .font(.subheadline.bold())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Golf.green)
+                }
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink(value: Route.settings) { Image(systemName: "gearshape") }
                     .accessibilityLabel("Settings")
@@ -90,7 +106,6 @@ struct RoundView: View {
         }
         .navigationDestination(for: Route.self) { route in
             switch route {
-            case .group(let id): GroupView(groupId: id)
             case .course(let id): CourseView(courseId: id)
             case .settings: SettingsView()
             }
@@ -99,9 +114,15 @@ struct RoundView: View {
             SignCardSheet(holes: (myCard?.holes ?? []).filter { target.dates.contains($0.date) }) { await load() }
                 .environmentObject(model)
         }
-        .sheet(item: $groupSheet) { mode in
-            GroupSheet(mode: mode) { Task { await load() } }
+        .sheet(isPresented: $pickCourse) {
+            CoursePickerSheet(
+                title: "Next round",
+                footer: model.isLocal ? "One hole is one day. Hole 1 is today."
+                    : "One hole is one day. Hole 1 is today. The players of your last round are in it.",
+                onPick: newRound)
         }
+        // An invite or a new round from a sheet: show the round now.
+        .onChange(of: model.sheet == nil) { closed in if closed { Task { await load() } } }
         .task { await load() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await load() } }
@@ -142,6 +163,26 @@ struct RoundView: View {
                 Text("Grey scores are from Screen Time. Sign for them to make them official.")
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
+            // The report is not in a scroll area, so a pull down cannot refresh it.
+            if !model.isLocal {
+                HStack(spacing: 8) {
+                    if let updated {
+                        Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button {
+                        Task {
+                            refreshing = true
+                            await load()
+                            refreshing = false
+                        }
+                    } label: {
+                        if refreshing { ProgressView().controlSize(.small) } else { Label("Refresh", systemImage: "arrow.clockwise") }
+                    }
+                    .font(.caption.bold())
+                    .disabled(refreshing)
+                }
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
@@ -158,7 +199,7 @@ struct RoundView: View {
     }
 
     private var newRoundButton: some View {
-        Button(model.isLocal ? "Play another round" : "Start a new round") { Task { await newRound() } }
+        Button("Play the next round") { pickCourse = true }
             .buttonStyle(GolfButtonStyle())
             .disabled(busy)
     }
@@ -216,16 +257,15 @@ struct RoundView: View {
     @ViewBuilder private var noRound: some View {
         VStack(spacing: 12) {
             Image(systemName: "flag.fill").font(.system(size: 40)).foregroundStyle(Golf.green)
-            if model.isLocal || group != nil {
-                Text("No round is on.").foregroundStyle(.secondary)
-                Button(model.isLocal ? "Tee off" : "Start a round") { Task { await newRound() } }
+            Text("No round is on.").foregroundStyle(.secondary)
+            if !model.isLocal && group == nil && model.hasSolo {
+                Button("Back to your solo card") { model.playSolo() }.buttonStyle(GolfButtonStyle())
+            } else {
+                Button("Tee off") { pickCourse = true }
                     .buttonStyle(GolfButtonStyle())
                     .disabled(busy)
-            } else {
-                Text("You are not in a group yet.").foregroundStyle(.secondary)
-                Button("Join with a code") { groupSheet = .join }.buttonStyle(GolfButtonStyle())
-                Button("Make a group") { groupSheet = .create }
             }
+            Button("Join a friend's round") { model.sheet = .join(nil) }
         }
         .padding(.top, 60)
     }
@@ -242,6 +282,7 @@ struct RoundView: View {
             board = try await pick.asyncMap { try await backend.leaderboard(courseId: $0.course.id) }
             error = nil
             loaded = true
+            updated = Date()
             shareRound()
         } catch {
             self.error = model.isLocal ? error.localizedDescription : "Could not reach the server: \(error.localizedDescription)"
@@ -257,23 +298,24 @@ struct RoundView: View {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let v = (try? encoder.encode(spec))?.hashValue ?? 0
-        if v != specVersion { specVersion = v }
+        if v != specVersion {
+            specVersion = v
+            reportRefresh = (reportRefresh + 1) % 30
+        }
     }
 
-    private func newRound() async {
+    /// The next round on this course, from today. A shared round keeps its players.
+    private func newRound(_ layout: Layout) async throws {
         busy = true
         defer { busy = false }
-        do {
-            if model.isLocal {
-                try await model.startSoloRound()
-            } else if let g = group {
-                _ = try await model.backend.createCourse(
-                    groupId: g.id, name: "The \(g.name) Open", startDate: today, weekdayPar: 0, weekendPar: 0)
-            }
-            await load()
-        } catch {
-            self.error = error.localizedDescription
+        if let groupId = model.isLocal ? LocalBackend.groupId : group?.id {
+            _ = try await model.backend.createCourse(groupId: groupId, layout: layout, startDate: today)
+        } else {
+            // On the server with no round: a new round. The handicap is for a normal
+            // day of 80. The player can change it in Settings.
+            _ = try await model.api.startRound(layout: layout.id, startDate: today, handicap: layout.handicap(normalDay: 80))
         }
+        await load()
     }
 }
 

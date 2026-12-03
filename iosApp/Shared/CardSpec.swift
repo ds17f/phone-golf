@@ -14,14 +14,21 @@ struct CardSpec: Codable {
     /// Solo: there is no group. A signature is optional.
     let solo: Bool
 
+    /// A file in the App Group. The extension process can live a long time,
+    /// and its copy of UserDefaults can be old. A file is always current.
+    private static var file: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: suite)?.appendingPathComponent("card.json")
+    }
+
     func save() {
         guard let data = try? JSONEncoder().encode(self) else { return }
+        if let file = Self.file { try? data.write(to: file, options: .atomic) }
         UserDefaults(suiteName: Self.suite)?.set(data, forKey: Self.key)
     }
 
     static func load() -> CardSpec? {
-        guard let data = UserDefaults(suiteName: suite)?.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(CardSpec.self, from: data)
+        let data = file.flatMap { try? Data(contentsOf: $0) } ?? UserDefaults(suiteName: suite)?.data(forKey: key)
+        return data.flatMap { try? JSONDecoder().decode(CardSpec.self, from: $0) }
     }
 
     /// The round with the pickups of each day on the card of the player. A hole
@@ -34,8 +41,8 @@ struct CardSpec: Codable {
                 // A signed score stays. But today is not finished: if the count
                 // is higher now than the signed count, show the count of now.
                 if let signed = h.gross, !(h.date == today && signed != n) { return h }
-                return HoleResult(hole: h.hole, date: h.date, par: h.par, handicap: h.handicap,
-                                  gross: n, toPar: n - h.handicap - h.par, pencil: true)
+                return HoleResult(hole: h.hole, date: h.date, par: h.par, handicap: h.handicap, target: h.target,
+                                  difficulty: h.difficulty, gross: n, toPar: Difficulty.holeScore(gross: n, target: h.goal), pencil: true)
             }
             let played = holes.filter { $0.gross != nil }
             return PlayerCard(playerId: p.playerId, name: p.name, handicap: p.handicap, thru: played.count,
