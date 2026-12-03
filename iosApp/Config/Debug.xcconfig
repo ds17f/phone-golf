@@ -1,0 +1,10 @@
+// Debug builds (make ios-build, ios-sim, ios-device) use the development
+// server. Local.xcconfig can set a different address, for example the API on
+// this computer. See Local.xcconfig.example.
+//
+// `$()` keeps the two slashes from starting a comment.
+PG_API_BASE_URL = https:/$()/dev.phonegolf.com
+// The host of the invite links that open the app (Universal Links).
+PG_LINK_HOST = dev.phonegolf.com
+
+#include "Base.xcconfig"

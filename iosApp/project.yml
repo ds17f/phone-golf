@@ -1,8 +1,8 @@
 # The Xcode project is not in git. `make ios-generate` makes it from this file.
 name: PhoneGolf
 configFiles:
-  Debug: Config/Base.xcconfig
-  Release: Config/Base.xcconfig
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
 options:
   bundleIdPrefix: com.phonegolf
   deploymentTarget:
@@ -13,8 +13,8 @@ settings:
     SWIFT_VERSION: "5.9"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # The team and the API address are in Config/Base.xcconfig and
-    # Config/Local.xcconfig.
+    # The team is in Config/Local.xcconfig. The API address is in
+    # Config/Debug.xcconfig and Config/Release.xcconfig.
 targets:
   PhoneGolf:
     type: application
@@ -22,6 +22,9 @@ targets:
     sources:
       - PhoneGolf
       - Shared
+      # The courses that a player can pick. The server reads the same file.
+      - path: ../courses/catalog.json
+        buildPhase: resources
     info:
       path: PhoneGolf/Info.plist
       properties:
@@ -32,16 +35,29 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        # Base URL of the Phone Golf API. Change in Settings inside the app too.
+        # The Phone Golf server. Debug: dev.phonegolf.com. Release: phonegolf.com.
         PGApiBaseURL: $(PG_API_BASE_URL)
+        PGLinkHost: $(PG_LINK_HOST)
+        # phonegolf://r/<code> opens an invite. It is for tests in the
+        # simulator: an https link (Universal Link) needs the real server.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.phonegolf.app.invite
+            CFBundleURLSchemes: [phonegolf]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # iOS asks with this text before the app connects to a computer on the
+        # Wi-Fi. Only a test build with a server from Local.xcconfig does that.
+        NSLocalNetworkUsageDescription: Phone Golf connects only to the Phone Golf server. A test build can use a server on your Wi-Fi.
+        NSCameraUsageDescription: Phone Golf uses the camera only to scan the QR code of an invite from a friend.
     entitlements:
       path: PhoneGolf/PhoneGolf.entitlements
       properties:
         com.apple.developer.family-controls: true
         # The app gives the round to the report extension through this group.
         com.apple.security.application-groups: [group.com.phonegolf.app]
+        # Invite links (https://phonegolf.com/r/<code>) open the app. The
+        # server gives /.well-known/apple-app-site-association.
+        com.apple.developer.associated-domains: ["applinks:$(PG_LINK_HOST)"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.phonegolf.app

@@ -44,9 +44,10 @@ class RoundLogicTest {
         assertEquals("–", up.first)
         assertTrue(up.second.startsWith("starts "))
 
-        val h = HoleResult(1, "2026-11-14", 5, 30, 20, -15)
-        assertEquals(35, target(h))
-        assertEquals(-15, toParOf(20, h))
+        val h = HoleResult(1, "2026-11-14", 4, 30, 20, -1, target = 27)
+        assertEquals(27, target(h))
+        assertEquals(-1, toParOf(22, h)) // under 27, less than 25%
+        assertEquals(-2, toParOf(20, h)) // 7 under 27: 25% or more
         val card = PlayerCard("p", "Me", 30, 0, 0, listOf(h))
         assertEquals("–" to "thru 0", roundPlaque(card, c("a", "active", "2026-11-10", 4)))
         val played = card.copy(thru = 2, totalToPar = -3)

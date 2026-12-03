@@ -1,3 +1,5 @@
+import java.net.URI
+
 import java.util.Properties
 
 plugins {
@@ -19,8 +21,9 @@ android {
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
         // Override at build time: ./gradlew assembleRelease -PapiBaseUrl=https://golf.example.com
-        val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?) ?: "https://phonegolf.makersundays.com"
+        val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?) ?: "https://phonegolf.com"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        linkHost(apiBaseUrl)
     }
 
     // The release key is not in git. `.secrets/keystore.properties` in the root
@@ -44,9 +47,11 @@ android {
             // A debug build is a different app from the Play build: it has a
             // different key. With its own ID, both can be on one phone.
             applicationIdSuffix = ".debug"
-            // 10.0.2.2 is the host machine as seen from the Android emulator.
-            val debugUrl = (project.findProperty("apiBaseUrl") as String?) ?: "http://10.0.2.2:3100"
+            // Debug uses dev.phonegolf.com. For a server on this computer:
+            // -PapiBaseUrl=http://<this computer>:3100 (10.0.2.2 from the emulator).
+            val debugUrl = (project.findProperty("apiBaseUrl") as String?) ?: "https://dev.phonegolf.com"
             buildConfigField("String", "API_BASE_URL", "\"$debugUrl\"")
+            linkHost(debugUrl)
         }
         release {
             isMinifyEnabled = true
@@ -65,6 +70,9 @@ android {
         compose = true
         buildConfig = true
     }
+    // The courses that a player can pick (courses/catalog.json). The server
+    // and the iOS app read the same file.
+    sourceSets.getByName("main").assets.srcDir("../../courses")
 }
 
 dependencies {
@@ -78,7 +86,18 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    // Scans the QR code of an invite. Google Play services shows the camera, so
+    // the app needs no camera permission.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+/** The invite links (<server>/r/<code>) open the app: the manifest gets the scheme and host of the server. */
+fun com.android.build.api.dsl.VariantDimension.linkHost(url: String) {
+    val u = URI(url)
+    manifestPlaceholders["linkScheme"] = u.scheme
+    manifestPlaceholders["linkHost"] = u.host
+    // No port in the filter: a link with any port matches (a debug server on :3100).
 }

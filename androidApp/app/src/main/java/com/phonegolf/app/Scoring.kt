@@ -7,8 +7,12 @@ import java.time.temporal.ChronoUnit
 /**
  * The scoring rules, for solo mode. These must stay the same as api/src/scoring.ts.
  *
- *   net   = gross - handicap
- *   toPar = net - par
+ *   handicap = the normal day of the player
+ *   target   = handicap * percent / 100, rounded (see targetPercent)
+ *   toPar    = the score of the hole, -2 to +2 (see holeScore)
+ *
+ * A par 5 is the handicap. A shorter hole asks for less: on "normal", a par 4
+ * is 90% and a par 3 is 80%. A hole with par 0 is the handicap.
  */
 object Scoring {
     const val HOLES = 18
@@ -16,7 +20,38 @@ object Scoring {
     const val SUGGESTION_MIN_DAYS = 3
 
     data class HandicapEntry(val effectiveDate: String, val value: Int)
-    data class HoleDef(val hole: Int, val date: String, val par: Int)
+    data class HoleDef(val hole: Int, val date: String, val par: Int, val difficulty: String = "normal")
+
+    val DIFFICULTIES = listOf("easy", "normal", "hard")
+
+    /** The percent of the handicap that each stroke under par 5 takes away. */
+    private fun step(difficulty: String) = when (difficulty) {
+        "easy" -> 5
+        "hard" -> 20
+        else -> 10
+    }
+
+    /** The percent of the handicap that is the target of a hole. Par 5 (or more) and par 0 are 100. */
+    fun targetPercent(par: Int, difficulty: String = "normal"): Int =
+        if (par <= 0 || par >= 5) 100 else maxOf(5, 100 - step(difficulty) * (5 - par))
+
+    /** The count for even par on a hole. Integer math, the same as the server. */
+    fun target(handicap: Int, par: Int, difficulty: String = "normal"): Int =
+        Math.floorDiv(handicap * targetPercent(par, difficulty) + 50, 100)
+
+    /**
+     * The score of a hole: -2 when the count is 25% or more under the target,
+     * -1 under, 0 on the target, +1 over, +2 when 25% or more over.
+     */
+    fun holeScore(gross: Int, target: Int): Int {
+        if (gross == target) return 0
+        val big = Math.abs(gross - target) * 4 >= target
+        return if (gross < target) (if (big) -2 else -1) else (if (big) 2 else 1)
+    }
+
+    /** The normal day that a count on a hole shows: the opposite of target(...). */
+    fun normalDay(count: Int, par: Int, difficulty: String = "normal"): Double =
+        count * 100.0 / targetPercent(par, difficulty)
 
     /** History must be sorted by effectiveDate. */
     fun handicapOn(history: List<HandicapEntry>, date: String): Int {
@@ -36,19 +71,24 @@ object Scoring {
     ): PlayerCard {
         val results = holes.map { h ->
             val handicap = handicapOn(history, h.date)
+            val t = target(handicap, h.par, h.difficulty)
             val gross = scores[h.date]
-            HoleResult(h.hole, h.date, h.par, handicap, gross, gross?.let { it - handicap - h.par })
+            HoleResult(h.hole, h.date, h.par, handicap, gross, gross?.let { holeScore(it, t) }, t, h.difficulty)
         }
         val played = results.filter { it.gross != null }
         return PlayerCard(playerId, name, history.lastOrNull()?.value ?: 0, played.size, played.sumOf { it.toPar ?: 0 }, results)
     }
 
-    /** Average of the best (lowest) half of the counts. Null with fewer than 3 days. */
-    fun suggest(counts: List<Int>): Pair<Int, Int>? {
-        if (counts.size < SUGGESTION_MIN_DAYS) return null
-        val used = (counts.size + 1) / 2
-        val best = counts.sorted().take(used)
-        return Math.round(best.sum().toDouble() / used).toInt() to used
+    /**
+     * Average of the best (lowest) half of the days. Each value is the normal
+     * day that the count of a day shows (normalDay). Never below 0. Null with
+     * fewer than 3 days.
+     */
+    fun suggest(days: List<Double>): Pair<Int, Int>? {
+        if (days.size < SUGGESTION_MIN_DAYS) return null
+        val used = (days.size + 1) / 2
+        val best = days.sorted().take(used)
+        return maxOf(0, Math.round(best.sum() / used).toInt()) to used
     }
 
     fun isWeekend(date: LocalDate) = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY

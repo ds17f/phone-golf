@@ -1,14 +1,20 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import fastifyStatic from "@fastify/static";
+import QRCode from "qrcode";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { loadCatalog, type Layout } from "./catalog.js";
 import { openDb, type DB } from "./db.js";
 import { addDays, isDate, isWeekend, utcToday } from "./dates.js";
 import {
   buildCard,
+  DIFFICULTIES,
+  normalDayOf,
   rankCards,
   suggestHandicap,
   SUGGESTION_WINDOW_DAYS,
+  type Difficulty,
   type HandicapRow,
   type HoleDef,
   type ScoreRow,
@@ -18,6 +24,20 @@ export interface AppOptions {
   dbPath: string;
   webDir?: string;
   logger?: boolean;
+  /** courses/catalog.json. The default is the file in the repository. */
+  catalogPath?: string;
+  /** For Universal Links: "TEAMID.com.phonegolf.app". Without it, there is no AASA file. */
+  appleAppIds?: string[];
+  /** For Android App Links: SHA-256 certificate fingerprints. Without them, there is no assetlinks.json. */
+  androidCertFingerprints?: string[];
+  /** The App Store page of the app. Without it, the homepage says "coming soon". */
+  appStoreUrl?: string;
+  /** The Google Play page of the app. Without it, the homepage says "coming soon". */
+  playStoreUrl?: string;
+  /** Behind a proxy (Caddy): read the client address from X-Forwarded-For, for the rate limits. */
+  trustProxy?: boolean;
+  /** The most guesses from one address in one minute, for the codes that need no key. */
+  guessLimit?: number;
 }
 
 interface Player {
@@ -30,20 +50,38 @@ interface Player {
 declare module "fastify" {
   interface FastifyRequest {
     player: Player;
+    tokenHash: string;
   }
 }
 
 const HOLES_PER_COURSE = 18;
+
+interface CourseRow {
+  id: string;
+  name: string;
+  start_date: string;
+  layout?: string | null;
+}
+
+/** The round that a player sees: the active course, else the next one, else the last one. */
+function featuredCourse<T extends { status: string; startDate: string }>(courses: T[]): T | null {
+  const by = (s: string) => courses.filter((c) => c.status === s).sort((a, b) => a.startDate.localeCompare(b.startDate));
+  return by("active").pop() ?? by("upcoming")[0] ?? by("finished").pop() ?? null;
+}
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 const MAX_COUNT = 10_000;
+const LOGIN_CODE_MINUTES = 10;
 
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 const now = () => new Date().toISOString();
 
-function inviteCode(): string {
-  const bytes = randomBytes(6);
+function inviteCode(length = 6): string {
+  const bytes = randomBytes(length);
   return Array.from(bytes, (b) => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join("");
 }
+
+/** A login code as the app shows it: "ABCD-EFGH". The server ignores the dash and the case. */
+const normalizeLoginCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 class HttpError extends Error {
   constructor(public statusCode: number, message: string) {
@@ -60,11 +98,26 @@ function localToday(req: FastifyRequest): string {
 const nameSchema = { type: "string", minLength: 1, maxLength: 40 } as const;
 const handicapSchema = { type: "integer", minimum: 0, maximum: MAX_COUNT } as const;
 const parSchema = { type: "integer", minimum: -MAX_COUNT, maximum: MAX_COUNT } as const;
+const difficultySchema = { type: "string", enum: DIFFICULTIES } as const;
 const dateSchema = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
 
 export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
   const db = openDb(opts.dbPath);
-  const app = Fastify({ logger: opts.logger ?? false });
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: opts.trustProxy ?? false });
+
+  // A small rate limit for the routes that a script could use to guess a code:
+  // the sign-in code and the invite codes. One window of one minute for each address.
+  const guessLimit = opts.guessLimit ?? 30;
+  const guesses = new Map<string, { start: number; n: number }>();
+  const limitGuesses = (req: FastifyRequest) => {
+    const t = Date.now();
+    if (guesses.size > 10_000) for (const [k, v] of guesses) if (t - v.start > 60_000) guesses.delete(k);
+    const g = guesses.get(req.ip);
+    if (!g || t - g.start > 60_000) guesses.set(req.ip, { start: t, n: 1 });
+    else if (++g.n > guessLimit) throw new HttpError(429, "Too many tries. Wait one minute, then try again.");
+  };
+  const catalog = loadCatalog(opts.catalogPath);
+  const layoutById = new Map(catalog.map((c) => [c.id, c]));
 
   const tx = <T>(fn: () => T): T => {
     db.exec("BEGIN");
@@ -97,11 +150,19 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
     const auth = req.headers.authorization ?? "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
     if (!token) throw new HttpError(401, "Missing player key");
-    const p = db
+    const hash = hashToken(token);
+    const p = (db
       .prepare("SELECT id, name, platform, created_at FROM players WHERE token_hash = ?")
-      .get(hashToken(token)) as Player | undefined;
+      .get(hash) ??
+      db
+        .prepare(
+          `SELECT p.id, p.name, p.platform, p.created_at FROM sessions s JOIN players p ON p.id = s.player_id
+           WHERE s.token_hash = ?`,
+        )
+        .get(hash)) as Player | undefined;
     if (!p) throw new HttpError(401, "Unknown player key");
     req.player = p;
+    req.tokenHash = hash;
   };
 
   const requireMember = (groupId: string, playerId: string) => {
@@ -113,15 +174,167 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
 
   const courseRow = (courseId: string) => {
     const c = db.prepare("SELECT * FROM courses WHERE id = ?").get(courseId) as
-      | { id: string; group_id: string; name: string; start_date: string; created_by: string }
+      | { id: string; group_id: string; name: string; start_date: string; created_by: string; layout: string | null }
       | undefined;
     if (!c) throw new HttpError(404, "Course not found");
     return c;
   };
 
+  /** The difficulty of the last hole: the setting of the round from tomorrow. */
+  const difficultyOf = (courseId: string): Difficulty =>
+    ((db.prepare("SELECT difficulty FROM holes WHERE course_id = ? ORDER BY hole DESC LIMIT 1").get(courseId) as
+      | { difficulty: Difficulty }
+      | undefined)?.difficulty ?? "normal");
+
+  const courseInfo = (c: CourseRow, today: string) => {
+    const endDate = addDays(c.start_date, HOLES_PER_COURSE - 1);
+    const status = today < c.start_date ? "upcoming" : today > endDate ? "finished" : "active";
+    const currentHole =
+      status === "active" ? Math.round((Date.parse(today) - Date.parse(c.start_date)) / 86_400_000) + 1 : null;
+    return {
+      id: c.id, name: c.name, startDate: c.start_date, endDate, status, currentHole, layout: c.layout ?? null,
+      difficulty: difficultyOf(c.id),
+    };
+  };
+
+  /** Pars for a new course: from the catalog, or a weekday par and a weekend par. */
+  const parsFor = (startDate: string, b: { layout?: string; weekdayPar?: number; weekendPar?: number }) => {
+    if (b.layout !== undefined) {
+      const l = layoutById.get(b.layout);
+      if (!l) throw new HttpError(400, "No course has that id");
+      return { layout: l as Layout | null, pars: l.pars };
+    }
+    if (b.weekdayPar === undefined || b.weekendPar === undefined) {
+      throw new HttpError(400, "Send a layout, or a weekdayPar and a weekendPar");
+    }
+    const pars = Array.from({ length: HOLES_PER_COURSE }, (_, i) =>
+      isWeekend(addDays(startDate, i)) ? b.weekendPar! : b.weekdayPar!,
+    );
+    return { layout: null, pars };
+  };
+
+  const insertCourse = (
+    groupId: string, name: string, startDate: string, layout: string | null, pars: number[], by: string,
+    difficulty?: Difficulty,
+  ) => {
+    // With no difficulty, the next round of a group keeps the difficulty of the last round.
+    const last = db
+      .prepare("SELECT id FROM courses WHERE group_id = ? ORDER BY start_date DESC LIMIT 1")
+      .get(groupId) as { id: string } | undefined;
+    const level = difficulty ?? (last ? difficultyOf(last.id) : "normal");
+    const id = randomUUID();
+    db.prepare(
+      "INSERT INTO courses (id, group_id, name, start_date, layout, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, groupId, name.trim(), startDate, layout, by, now());
+    const ins = db.prepare("INSERT INTO holes (course_id, hole, date, par, difficulty) VALUES (?, ?, ?, ?, ?)");
+    pars.forEach((par, i) => ins.run(id, i + 1, addDays(startDate, i), par, level));
+    return id;
+  };
+
   // ---- routes -----------------------------------------------------------
 
   app.get("/api/health", async () => ({ ok: true }));
+
+  // The store pages of the apps, for the homepage. Null: not in the store yet.
+  app.get("/api/apps", async () => ({ ios: opts.appStoreUrl || null, android: opts.playStoreUrl || null }));
+
+  // The QR code of the homepage. It sends a phone to its store with /get.
+  // Thus one code is good for iPhone and Android.
+  app.get("/get", async (req, reply) => {
+    const ua = req.headers["user-agent"] ?? "";
+    const store = /iPhone|iPad|iPod/i.test(ua) ? opts.appStoreUrl : /Android/i.test(ua) ? opts.playStoreUrl : undefined;
+    return reply.redirect(store || "/#get", 302);
+  });
+
+  // The QR code for <this site>/get. The address comes from the request, so
+  // prod, dev and a local server each give their own code.
+  const origin = (req: FastifyRequest) =>
+    `${String(req.headers["x-forwarded-proto"] ?? req.protocol).split(",")[0].trim()}://${req.host}`;
+  const qrColor = { dark: "#142019", light: "#fbfaf4" };
+  app.get("/get/qr.svg", async (req, reply) => {
+    const svg = await QRCode.toString(`${origin(req)}/get`, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: qrColor });
+    return reply.type("image/svg+xml").header("cache-control", "public, max-age=3600").send(svg);
+  });
+
+  // The QR code of an invite link (<this site>/r/<code>). A friend scans it
+  // with the camera of the phone. The apps show the PNG, the website the SVG.
+  app.get<{ Params: { code: string; ext: string } }>("/r/:code/qr.:ext", async (req, reply) => {
+    const code = req.params.code.toUpperCase();
+    if (!/^[A-Z0-9]{4,12}$/.test(code)) throw new HttpError(404, "Not found");
+    const url = `${origin(req)}/r/${code}`;
+    const cache = "public, max-age=86400";
+    if (req.params.ext === "svg") {
+      const svg = await QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: qrColor });
+      return reply.type("image/svg+xml").header("cache-control", cache).send(svg);
+    }
+    if (req.params.ext === "png") {
+      const png = await QRCode.toBuffer(url, { type: "png", width: 600, margin: 2, errorCorrectionLevel: "M", color: qrColor });
+      return reply.type("image/png").header("cache-control", cache).send(png);
+    }
+    throw new HttpError(404, "Not found");
+  });
+
+  // The courses that a player can pick for a round.
+  app.get("/api/catalog", async () => ({ courses: catalog }));
+
+  // What an invite link shows before the friend has a player: the round, the
+  // host and the players. No key is necessary. It shows no scores.
+  app.get<{ Params: { code: string } }>("/api/invites/:code", async (req) => {
+    limitGuesses(req);
+    const g = db
+      .prepare("SELECT id, name, owner_id FROM groups WHERE invite_code = ?")
+      .get(req.params.code.trim().toUpperCase()) as { id: string; name: string; owner_id: string } | undefined;
+    if (!g) throw new HttpError(404, "This invite link is not correct, or the round was deleted");
+    const today = localToday(req);
+    const host = db.prepare("SELECT name FROM players WHERE id = ?").get(g.owner_id) as { name: string } | undefined;
+    const players = (
+      db
+        .prepare(
+          `SELECT p.name FROM memberships m JOIN players p ON p.id = m.player_id WHERE m.group_id = ? ORDER BY m.joined_at`,
+        )
+        .all(g.id) as { name: string }[]
+    ).map((r) => r.name);
+    const courses = (
+      db
+        .prepare("SELECT id, name, start_date, layout FROM courses WHERE group_id = ? ORDER BY start_date DESC")
+        .all(g.id) as unknown as CourseRow[]
+    ).map((c) => courseInfo(c, today));
+    return {
+      invite: {
+        code: req.params.code.trim().toUpperCase(),
+        groupName: g.name,
+        host: host?.name ?? null,
+        players,
+        course: featuredCourse(courses),
+      },
+    };
+  });
+
+  // A browser signs in with a short code that the app shows (POST /api/login-codes).
+  // The browser gets its own key. The code works one time.
+  app.post<{ Body: { code: string } }>(
+    "/api/login",
+    { schema: { body: { type: "object", required: ["code"], properties: { code: { type: "string", maxLength: 20 } } } } },
+    async (req) => {
+      limitGuesses(req);
+      const hash = hashToken(normalizeLoginCode(req.body.code));
+      const row = db
+        .prepare("SELECT player_id, expires_at FROM login_codes WHERE code_hash = ?")
+        .get(hash) as { player_id: string; expires_at: string } | undefined;
+      if (!row || row.expires_at < now()) throw new HttpError(401, "That code is not correct, or it is too old. Get a new code in the app.");
+      const token = randomBytes(24).toString("base64url");
+      tx(() => {
+        db.prepare("DELETE FROM login_codes WHERE code_hash = ?").run(hash);
+        db.prepare("INSERT INTO sessions (token_hash, player_id, label, created_at) VALUES (?, ?, 'web', ?)").run(
+          hashToken(token),
+          row.player_id,
+          now(),
+        );
+      });
+      const p = db.prepare("SELECT id, name, platform FROM players WHERE id = ?").get(row.player_id);
+      return { player: p, token };
+    },
+  );
 
   app.post<{ Body: { name: string; platform: string } }>(
     "/api/players",
@@ -148,6 +361,26 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
 
   app.register(async (authed) => {
     authed.addHook("preHandler", authenticate);
+
+    // A code for a browser (POST /api/login). It works for 10 minutes, one time.
+    authed.post("/api/login-codes", async (req, reply) => {
+      const code = inviteCode(8);
+      const expires = new Date(Date.now() + LOGIN_CODE_MINUTES * 60_000).toISOString();
+      db.prepare("DELETE FROM login_codes WHERE player_id = ? OR expires_at < ?").run(req.player.id, now());
+      db.prepare("INSERT INTO login_codes (code_hash, player_id, expires_at) VALUES (?, ?, ?)").run(
+        hashToken(code),
+        req.player.id,
+        expires,
+      );
+      return reply.code(201).send({ code: `${code.slice(0, 4)}-${code.slice(4)}`, expiresAt: expires });
+    });
+
+    // A browser signs out. Only a key from POST /api/login is deleted: the key
+    // of the app stays.
+    authed.delete("/api/session", async (req, reply) => {
+      db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(req.tokenHash);
+      return reply.code(204).send();
+    });
 
     authed.get("/api/me", async (req) => ({
       player: { id: req.player.id, name: req.player.name, platform: req.player.platform },
@@ -265,9 +498,9 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
       ).map((m) => ({ ...m, handicap: currentHandicap(groupId, m.id, today) }));
       const courses = (
         db
-          .prepare("SELECT id, name, start_date FROM courses WHERE group_id = ? ORDER BY start_date DESC")
-          .all(groupId) as { id: string; name: string; start_date: string }[]
-      ).map((c) => courseInfo(c, today));
+          .prepare("SELECT id, name, start_date, layout, created_by FROM courses WHERE group_id = ? ORDER BY start_date DESC")
+          .all(groupId) as unknown as (CourseRow & { created_by: string })[]
+      ).map((c) => ({ ...courseInfo(c, today), createdBy: c.created_by }));
       return {
         id: g.id,
         name: g.name,
@@ -289,15 +522,6 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
       return r ? r.value : 0;
     };
 
-    const courseInfo = (c: { id: string; name: string; start_date: string }, today: string) => {
-      const endDate = addDays(c.start_date, HOLES_PER_COURSE - 1);
-      const status = today < c.start_date ? "upcoming" : today > endDate ? "finished" : "active";
-      const currentHole =
-        status === "active"
-          ? Math.round((Date.parse(today) - Date.parse(c.start_date)) / 86_400_000) + 1
-          : null;
-      return { id: c.id, name: c.name, startDate: c.start_date, endDate, status, currentHole };
-    };
 
     const addMember = (groupId: string, playerId: string, handicap: number) => {
       db.prepare("INSERT INTO memberships (group_id, player_id, joined_at) VALUES (?, ?, ?)").run(
@@ -310,6 +534,17 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
         `INSERT INTO handicaps (group_id, player_id, effective_date, value, source, created_at)
          VALUES (?, ?, '0000-01-01', ?, 'start', ?)`,
       ).run(groupId, playerId, handicap, now());
+    };
+
+    // A player plays one round at a time: when the player joins or starts a
+    // round, the player leaves each other group with a round that is not
+    // finished. A finished round stays in the history.
+    const leaveOpenRounds = (playerId: string, exceptGroupId: string, today: string) => {
+      db.prepare(
+        `DELETE FROM memberships WHERE player_id = ? AND group_id <> ? AND group_id IN (
+           SELECT c.group_id FROM courses c JOIN holes h ON h.course_id = c.id
+           GROUP BY c.id HAVING MAX(h.date) >= ?)`,
+      ).run(playerId, exceptGroupId, today);
     };
 
     authed.get("/api/groups", async (req) => {
@@ -368,7 +603,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
         const already = db
           .prepare("SELECT 1 FROM memberships WHERE group_id = ? AND player_id = ?")
           .get(g.id, req.player.id);
-        if (!already) tx(() => addMember(g.id, req.player.id, req.body.handicap));
+        if (!already) {
+          tx(() => {
+            addMember(g.id, req.player.id, req.body.handicap);
+            leaveOpenRounds(req.player.id, g.id, localToday(req));
+          });
+        }
         return { group: groupSummary(g.id, localToday(req)) };
       },
     );
@@ -401,11 +641,22 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
       // Suggestion window: the last N complete days (today is still in progress).
       const to = addDays(today, -1);
       const from = addDays(today, -SUGGESTION_WINDOW_DAYS);
-      const counts = (
-        db
-          .prepare("SELECT count FROM scores WHERE player_id = ? AND date BETWEEN ? AND ?")
-          .all(req.player.id, from, to) as { count: number }[]
-      ).map((r) => r.count);
+      // Each day counts as the normal day that it shows: the count scaled back
+      // from the target of that day in this group. A day with no course counts as it is.
+      const rows = db
+        .prepare(
+          `SELECT s.count, h.par, h.difficulty FROM scores s
+           LEFT JOIN holes h ON h.date = s.date AND h.course_id =
+             (SELECT c.id FROM holes h2 JOIN courses c ON c.id = h2.course_id
+               WHERE c.group_id = ? AND h2.date = s.date ORDER BY c.start_date DESC LIMIT 1)
+           WHERE s.player_id = ? AND s.date BETWEEN ? AND ?`,
+        )
+        .all(req.params.id, req.player.id, from, to) as {
+        count: number;
+        par: number | null;
+        difficulty: Difficulty | null;
+      }[];
+      const counts = rows.map((r) => normalDayOf(r.count, r.par ?? 0, r.difficulty ?? "normal"));
       const s = suggestHandicap(counts);
       return {
         current: currentHandicap(req.params.id, req.player.id, today),
@@ -415,7 +666,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
               value: s.suggested,
               daysUsed: s.used,
               daysAvailable: counts.length,
-              explanation: `Average of your best ${s.used} of the last ${counts.length} days you scored.`,
+              explanation: `Average of your best ${s.used} of the last ${counts.length} days you scored, scaled by the target of each day.`,
             }
           : null,
         suggestionNeedsDays: s ? 0 : 3 - counts.length,
@@ -451,39 +702,78 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
 
     authed.post<{
       Params: { id: string };
-      Body: { name: string; startDate: string; weekdayPar: number; weekendPar: number };
+      Body: {
+        name?: string; startDate: string; layout?: string; weekdayPar?: number; weekendPar?: number; difficulty?: Difficulty;
+      };
     }>(
       "/api/groups/:id/courses",
       {
         schema: {
           body: {
             type: "object",
-            required: ["name", "startDate", "weekdayPar", "weekendPar"],
+            required: ["startDate"],
             properties: {
               name: nameSchema,
               startDate: dateSchema,
+              layout: { type: "string", maxLength: 40 },
               weekdayPar: parSchema,
               weekendPar: parSchema,
+              difficulty: difficultySchema,
             },
           },
         },
       },
       async (req, reply) => {
         requireMember(req.params.id, req.player.id);
-        const { name, startDate, weekdayPar, weekendPar } = req.body;
+        const { startDate } = req.body;
         if (!isDate(startDate)) throw new HttpError(400, "Bad start date");
-        const id = randomUUID();
-        tx(() => {
+        const { layout, pars } = parsFor(startDate, req.body);
+        const name = req.body.name ?? layout?.name;
+        if (!name) throw new HttpError(400, "Name is required");
+        const id = tx(() =>
+          insertCourse(req.params.id, name, startDate, layout?.id ?? null, pars, req.player.id, req.body.difficulty),
+        );
+        return reply
+          .code(201)
+          .send({ course: courseInfo({ id, name, start_date: startDate, layout: layout?.id ?? null }, localToday(req)) });
+      },
+    );
+
+    // A new round with a new group: the player can then invite friends. The
+    // group is not a thing that players see. They see the round.
+    authed.post<{ Body: { layout: string; startDate: string; handicap: number; difficulty?: Difficulty } }>(
+      "/api/rounds",
+      {
+        schema: {
+          body: {
+            type: "object",
+            required: ["layout", "startDate", "handicap"],
+            properties: {
+              layout: { type: "string", maxLength: 40 },
+              startDate: dateSchema,
+              handicap: handicapSchema,
+              difficulty: difficultySchema,
+            },
+          },
+        },
+      },
+      async (req, reply) => {
+        const { startDate, handicap } = req.body;
+        if (!isDate(startDate)) throw new HttpError(400, "Bad start date");
+        const { layout, pars } = parsFor(startDate, req.body);
+        const groupId = randomUUID();
+        const courseId = tx(() => {
+          let code = inviteCode();
+          while (db.prepare("SELECT 1 FROM groups WHERE invite_code = ?").get(code)) code = inviteCode();
           db.prepare(
-            "INSERT INTO courses (id, group_id, name, start_date, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-          ).run(id, req.params.id, name.trim(), startDate, req.player.id, now());
-          const ins = db.prepare("INSERT INTO holes (course_id, hole, date, par) VALUES (?, ?, ?, ?)");
-          for (let i = 0; i < HOLES_PER_COURSE; i++) {
-            const date = addDays(startDate, i);
-            ins.run(id, i + 1, date, isWeekend(date) ? weekendPar : weekdayPar);
-          }
+            "INSERT INTO groups (id, name, invite_code, owner_id, created_at) VALUES (?, ?, ?, ?, ?)",
+          ).run(groupId, `${req.player.name}'s round`.slice(0, 40), code, req.player.id, now());
+          addMember(groupId, req.player.id, handicap);
+          leaveOpenRounds(req.player.id, groupId, localToday(req));
+          return insertCourse(groupId, layout!.name, startDate, layout!.id, pars, req.player.id, req.body.difficulty);
         });
-        return reply.code(201).send({ course: courseInfo({ id, name, start_date: startDate }, localToday(req)) });
+        const group = groupSummary(groupId, localToday(req));
+        return reply.code(201).send({ group, course: group.courses.find((c) => c.id === courseId) });
       },
     );
 
@@ -494,6 +784,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
         const c = courseRow(req.params.id);
         requireMember(c.group_id, req.player.id);
         if (c.created_by !== req.player.id) throw new HttpError(403, "Only the course creator can change par");
+        // A round on a course of the catalog has the pars of the real holes.
+        if (c.layout) throw new HttpError(403, "The pars of a real course do not change");
         const hole = Number(req.params.hole);
         const r = db
           .prepare("UPDATE holes SET par = ? WHERE course_id = ? AND hole = ?")
@@ -503,11 +795,30 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
       },
     );
 
+    // The difficulty of a round. As a handicap change, it starts on the next
+    // day: the holes that are finished and the hole of today keep their targets.
+    authed.put<{ Params: { id: string }; Body: { difficulty: Difficulty } }>(
+      "/api/courses/:id/difficulty",
+      { schema: { body: { type: "object", required: ["difficulty"], properties: { difficulty: difficultySchema } } } },
+      async (req) => {
+        const c = courseRow(req.params.id);
+        requireMember(c.group_id, req.player.id);
+        if (c.created_by !== req.player.id) {
+          throw new HttpError(403, "Only the player who started the round can change its difficulty");
+        }
+        const today = localToday(req);
+        const r = db.prepare("UPDATE holes SET difficulty = ? WHERE course_id = ? AND date > ?").run(req.body.difficulty, c.id, today);
+        if (r.changes === 0) throw new HttpError(409, "The round has no more holes after today. Change the difficulty of the next round.");
+        const next = addDays(today, 1);
+        return { difficulty: req.body.difficulty, effectiveDate: next < c.start_date ? c.start_date : next };
+      },
+    );
+
     authed.get<{ Params: { id: string } }>("/api/courses/:id/leaderboard", async (req) => {
       const c = courseRow(req.params.id);
       requireMember(c.group_id, req.player.id);
       const holes = db
-        .prepare("SELECT hole, date, par FROM holes WHERE course_id = ? ORDER BY hole")
+        .prepare("SELECT hole, date, par, difficulty FROM holes WHERE course_id = ? ORDER BY hole")
         .all(c.id) as unknown as HoleDef[];
       const first = holes[0].date;
       const last = holes[holes.length - 1].date;
@@ -536,10 +847,74 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
     });
   });
 
+  // ---- links into the apps ---------------------------------------------
+
+  // Universal Links: iOS opens /r/<code> in the app when the app is on the phone.
+  if (opts.appleAppIds?.length) {
+    app.get("/.well-known/apple-app-site-association", async (_req, reply) =>
+      reply.type("application/json").send({
+        applinks: { details: [{ appIDs: opts.appleAppIds, components: [{ "/": "/r/*", comment: "Round invites" }] }] },
+      }),
+    );
+  }
+
+  // Android App Links: the same for Android.
+  if (opts.androidCertFingerprints?.length) {
+    app.get("/.well-known/assetlinks.json", async () => [
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: {
+          namespace: "android_app",
+          package_name: "com.phonegolf.app",
+          sha256_cert_fingerprints: opts.androidCertFingerprints,
+        },
+      },
+    ]);
+  }
+
   // ---- web leaderboard (static files) ----------------------------------
 
   if (opts.webDir && existsSync(opts.webDir)) {
     app.register(fastifyStatic, { root: opts.webDir });
+    const page = readFileSync(join(opts.webDir, "index.html"), "utf8");
+    const attr = (v: string) => v.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    // The page with a preview for chat apps: "Join Ann's round".
+    const withPreview = (title: string, description: string) =>
+      page.replace(
+        "<!--preview-->",
+        // A function: "$" in a name is text, not a replacement pattern.
+        () => `<meta property="og:title" content="${attr(title)}">\n  <meta property="og:description" content="${attr(description)}">`,
+      );
+
+    // The invite link. The web page shows the round and a way to join.
+    app.get<{ Params: { code: string } }>("/r/:code", async (req, reply) => {
+      const g = db
+        .prepare(
+          "SELECT g.id, p.name AS host FROM groups g JOIN players p ON p.id = g.owner_id WHERE g.invite_code = ?",
+        )
+        .get(req.params.code.toUpperCase()) as { id: string; host: string } | undefined;
+      const course = g
+        ? (db
+            .prepare("SELECT name FROM courses WHERE group_id = ? ORDER BY start_date DESC LIMIT 1")
+            .get(g.id) as { name: string } | undefined)
+        : undefined;
+      const html = g
+        ? withPreview(
+            `Join ${g.host}'s round of Phone Golf`,
+            `${course ? course.name + ". " : ""}Each day is a hole. Fewest phone pickups wins.`,
+          )
+        : withPreview("Phone Golf", "Each day is a hole. Fewest phone pickups wins.");
+      return reply.type("text/html").send(html);
+    });
+
+    // The privacy policy and the terms of use. The apps and the store pages link here.
+    app.get("/privacy", async (_req, reply) => reply.type("text/html").sendFile("privacy.html"));
+    app.get("/terms", async (_req, reply) => reply.type("text/html").sendFile("terms.html"));
+
+    // A browser signs in with a code from the app.
+    app.get("/link", async (_req, reply) =>
+      reply.type("text/html").send(withPreview("Phone Golf", "Use Phone Golf on your computer.")),
+    );
   }
 
   return { app, db };

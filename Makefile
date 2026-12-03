@@ -1,6 +1,6 @@
 .PHONY: help api-install api-dev api-test api-typecheck test docker-build docker-dev \
 	android-build android-test android-install android-emulator \
-	homelab-deploy android-build-home android-install-home publish
+	homelab-deploy android-build-home android-install-home publish publish-dev
 
 help:
 	@echo "API + web:   api-install api-dev api-test api-typecheck docker-build docker-dev"
@@ -34,7 +34,7 @@ test: api-typecheck api-test android-test
 
 # ---- Android -----------------------------------------------------------------
 # Debug builds talk to http://10.0.2.2:$(DEV_PORT) (the host, seen from the emulator).
-# Release:  cd androidApp && ./gradlew assembleRelease -PapiBaseUrl=https://golf.example.com
+# Release:  cd androidApp && ./gradlew assembleRelease (uses https://phonegolf.com)
 ADB_DEVICE ?= emulator-5554
 
 android-build:
@@ -60,19 +60,26 @@ ios-%:
 # ---- Home server -------------------------------------------------------------
 # Set HOMELAB_HOST (user@host) and GOLF_URL in .env. See .env.example.
 -include .env
-GOLF_URL ?= https://phonegolf.makersundays.com
+GOLF_URL ?= https://phonegolf.com
 
 homelab-deploy android-build-home: _need-homelab
 _need-homelab:
 	@[ -n "$(HOMELAB_HOST)" ] || { echo "Set HOMELAB_HOST in .env."; exit 1; }
 
-# Put the server on the public box (phonegolf.makersundays.com). build-images.yml
-# must have built REF first. See README, "Public deployment".
+# Put the server on the public box: `make publish` for phonegolf.com, `make
+# publish-dev` for dev.phonegolf.com (the server of debug builds). Each has its
+# own database. build-images.yml must have built REF first. See README,
+# "Public deployment".
 REF ?= main
+TARGET ?= prod
 publish:
 	@# actions/checkout needs a full SHA or a branch name, thus expand a short SHA.
 	git fetch -q origin
-	gh workflow run deploy.yml -f ref=$$(git rev-parse --verify --quiet origin/$(REF) || git rev-parse --verify $(REF))
+	gh workflow run deploy.yml -f target=$(TARGET) \
+		-f ref=$$(git rev-parse --verify --quiet origin/$(REF) || git rev-parse --verify $(REF))
+
+publish-dev:
+	@$(MAKE) --no-print-directory publish TARGET=dev
 
 homelab-deploy:
 	ssh $(HOMELAB_HOST) "mkdir -p HomeLab/services/phone-golf/app"

@@ -14,6 +14,12 @@ data class Course(
     val endDate: String,
     val status: String, // upcoming | active | finished
     val currentHole: Int?,
+    /** The id of the course in courses/catalog.json, or null. */
+    val layout: String? = null,
+    /** easy, normal or hard: the setting of the round from tomorrow. */
+    val difficulty: String = "normal",
+    /** The player who started the round. Only this player can change the difficulty. */
+    val createdBy: String? = null,
 )
 
 data class Group(
@@ -36,6 +42,9 @@ data class HoleResult(
     val handicap: Int,
     val gross: Int?,
     val toPar: Int?,
+    /** The count for even par. An old server does not send it. */
+    val target: Int = handicap + par,
+    val difficulty: String = "normal",
 )
 
 data class PlayerCard(
@@ -67,6 +76,9 @@ fun parseCourse(o: JSONObject) = Course(
     endDate = o.getString("endDate"),
     status = o.getString("status"),
     currentHole = o.optIntOrNull("currentHole"),
+    layout = if (o.isNull("layout") || !o.has("layout")) null else o.getString("layout"),
+    difficulty = o.optString("difficulty", "normal"),
+    createdBy = if (o.isNull("createdBy") || !o.has("createdBy")) null else o.getString("createdBy"),
 )
 
 fun parseGroup(o: JSONObject) = Group(
@@ -109,6 +121,8 @@ fun parseLeaderboard(o: JSONObject): Leaderboard {
                         handicap = h.getInt("handicap"),
                         gross = h.optIntOrNull("gross"),
                         toPar = h.optIntOrNull("toPar"),
+                        target = h.optIntOrNull("target") ?: (h.getInt("handicap") + h.getInt("par")),
+                        difficulty = h.optString("difficulty", "normal"),
                     )
                 },
             )

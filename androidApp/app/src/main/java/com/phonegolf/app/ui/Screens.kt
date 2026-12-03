@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -55,6 +57,8 @@ import com.phonegolf.app.Group
 import com.phonegolf.app.HandicapInfo
 import com.phonegolf.app.Leaderboard
 import com.phonegolf.app.Prefs
+import com.phonegolf.app.Layout
+import com.phonegolf.app.Catalog
 import com.phonegolf.app.Sync
 import com.phonegolf.app.UnlockCounter
 import com.phonegolf.app.formatToPar
@@ -68,6 +72,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import com.phonegolf.app.ApiException
 import com.phonegolf.app.LocalBackend
 import com.phonegolf.app.Scoring
@@ -110,7 +119,7 @@ private fun UsageAccessCard(context: android.content.Context) {
 // ---- welcome -----------------------------------------------------------------
 
 @Composable
-fun WelcomeScreen(prefs: Prefs, onGroup: () -> Unit, onDone: () -> Unit) {
+fun WelcomeScreen(prefs: Prefs, onGroup: () -> Unit, onHowTo: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var hasAccess by remember { mutableStateOf(UnlockCounter.hasUsageAccess(context)) }
@@ -120,6 +129,13 @@ fun WelcomeScreen(prefs: Prefs, onGroup: () -> Unit, onDone: () -> Unit) {
     var suggestedDays by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val layouts = remember { Catalog.all(context) }
+    var layout by remember { mutableStateOf(layouts.first()) }
+    var showCourses by remember { mutableStateOf(false) }
+
+    if (showCourses) {
+        CoursePickerDialog(layouts, layout, onPick = { layout = it; showCourses = false }, onDismiss = { showCourses = false })
+    }
 
     LifecycleResumeEffect(Unit) {
         hasAccess = UnlockCounter.hasUsageAccess(context)
@@ -132,7 +148,7 @@ fun WelcomeScreen(prefs: Prefs, onGroup: () -> Unit, onDone: () -> Unit) {
         val counts = withContext(Dispatchers.Default) {
             (1..6).mapNotNull { UnlockCounter.countUnlocks(context, LocalDate.now().minusDays(it.toLong())) }
         }
-        val sug = if (counts.size >= 3) Scoring.suggest(counts) else null
+        val sug = if (counts.size >= 3) Scoring.suggest(counts.map { it.toDouble() }) else null
         if (sug != null && sug.first > 0 && !edited) { handicap = sug.first.toString(); suggestedDays = counts.size }
     }
 
@@ -160,6 +176,7 @@ fun WelcomeScreen(prefs: Prefs, onGroup: () -> Unit, onDone: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(8.dp))
+            CoursePlaque(layout) { showCourses = true }
             Text("HANDICAP", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
             BasicTextField(
                 handicap, { handicap = it.filter(Char::isDigit).take(4); edited = true }, singleLine = true, keyboardOptions = num,
@@ -180,13 +197,20 @@ fun WelcomeScreen(prefs: Prefs, onGroup: () -> Unit, onDone: () -> Unit) {
                     scope.launch {
                         try {
                             prefs.startLocal("Me", handicap.toInt())
-                            prefs.startSoloRound()
+                            prefs.startSoloRound(layout)
                             onDone()
                         } catch (e: Exception) { error = e.message } finally { busy = false }
                     }
                 },
             ) { Text("Tee off", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
-            TextButton(onClick = onGroup) { Text("Play with a group", color = Color.White) }
+            // Two second buttons: a white outline on the board, under the gold button.
+            val outline = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f))
+            OutlinedButton(onClick = onGroup, border = outline, modifier = Modifier.fillMaxWidth()) {
+                Text("Join a friend's round", color = Color.White, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            OutlinedButton(onClick = onHowTo, border = outline, modifier = Modifier.fillMaxWidth()) {
+                Text("How to play", color = Color.White, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
         }
     }
 }
@@ -204,8 +228,17 @@ fun RoundScreen(prefs: Prefs, nav: Nav) {
     var meId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
     val local = prefs.isLocal
     val todayStr = LocalDate.now().toString()
+    // A new round: the player picks the course first. The value is what to do with the course.
+    var pickFor by remember { mutableStateOf<(suspend (Layout) -> Unit)?>(null) }
+    pickFor?.let { start ->
+        CoursePickerDialog(Catalog.all(context), null, onDismiss = { pickFor = null }, onPick = { l ->
+            pickFor = null
+            scope.launch { runCatching { start(l) }.onFailure { error = it.message }; refreshKey++ }
+        })
+    }
 
     // Re-check permission and recount every time the app comes to the front.
     LifecycleResumeEffect(Unit) {
@@ -229,11 +262,28 @@ fun RoundScreen(prefs: Prefs, nav: Nav) {
         } catch (e: Exception) {
             error = if (local) e.message else "Could not reach the server: ${e.message}"
         }
+        refreshing = false
     }
 
     val b = board
     val me = b?.cards?.let { cards -> if (local) cards.firstOrNull() else cards.firstOrNull { it.playerId == meId } }
-    AppScaffold(b?.course?.name ?: "Phone Golf", nav, showSettings = true) {
+    AppScaffold(
+        b?.course?.name ?: "Phone Golf", nav, showSettings = true,
+        // Pull down to see new scores of friends. The app also loads them when it opens.
+        onRefresh = { refreshing = true; refreshKey++ }, refreshing = refreshing,
+        // Friends join with a link. A solo round goes to the server first.
+        leading = if (b != null && b.course.status != "finished") ({
+            FilledTonalButton(
+                onClick = { nav.push(Screen.Invite) },
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.padding(start = 8.dp),
+            ) {
+                Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Invite")
+            }
+        }) else null,
+    ) {
         item { ErrorText(error) }
         if (groups == null && error == null) { item { Loading() }; return@AppScaffold }
 
@@ -264,7 +314,7 @@ fun RoundScreen(prefs: Prefs, nav: Nav) {
                 }
             }
             if (local && b.course.status == "finished") {
-                item { CenterButton("Play another round") { scope.launch { runCatching { prefs.startSoloRound() }.onFailure { error = it.message }; refreshKey++ } } }
+                item { CenterButton("Play another round") { pickFor = { prefs.startSoloRound(it) } } }
             }
             item {
                 if (!hasAccess) UsageAccessCard(context)
@@ -279,26 +329,21 @@ fun RoundScreen(prefs: Prefs, nav: Nav) {
             if (!hasAccess) item { UsageAccessCard(context) }
             val gs = groups.orEmpty()
             if (local) {
-                item { CenterButton("Tee off") { scope.launch { runCatching { prefs.startSoloRound() }.onFailure { error = it.message }; refreshKey++ } } }
+                item { CenterButton("Tee off") { pickFor = { prefs.startSoloRound(it) } } }
             } else if (gs.isNotEmpty()) {
                 item {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("No round is on.")
                         Button(onClick = {
-                            scope.launch {
-                                runCatching { prefs.backend().createCourse(gs.first().id, "The ${gs.first().name} Open", LocalDate.now(), 0, 0) }
-                                    .onFailure { error = it.message }
-                                refreshKey++
-                            }
+                            pickFor = { prefs.backend().createRound(gs.first().id, it, LocalDate.now()) }
                         }) { Text("Start a round") }
                     }
                 }
             } else {
                 item {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("You are not in a group yet.")
-                        Button(onClick = { nav.push(Screen.GroupFlow(true)) }) { Text("Join with a code") }
-                        OutlinedButton(onClick = { nav.push(Screen.GroupFlow(false)) }) { Text("Make a group") }
+                        Text("You are not in a round.")
+                        Button(onClick = { nav.push(Screen.Join(null)) }) { Text("Join a friend's round") }
                     }
                 }
             }
@@ -309,106 +354,6 @@ fun RoundScreen(prefs: Prefs, nav: Nav) {
 @Composable
 private fun CenterButton(text: String, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Button(onClick = onClick) { Text(text) } }
-}
-
-// ---- group flow -----------------------------------------------------------------
-
-/** Join or make a group on a server. Makes the player first, and keeps the key in memory for a retry. */
-@Composable
-fun GroupFlowScreen(prefs: Prefs, startJoin: Boolean, onBack: () -> Unit, onDone: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val hasToken = remember { prefs.token != null }
-    var joining by remember { mutableStateOf(startJoin) }
-    var name by remember { mutableStateOf("") }
-    var text by remember { mutableStateOf("") }
-    var handicap by remember { mutableStateOf("60") }
-    var server by remember { mutableStateOf(prefs.serverUrl) }
-    var key by remember { mutableStateOf("") }
-    var advanced by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var createdToken by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        if (prefs.hasSolo) runCatching {
-            val b = LocalBackend(prefs.localFile)
-            name = b.me().name.takeIf { it != "Me" }.orEmpty()
-            handicap = b.handicap(LocalBackend.GROUP_ID).current.toString()
-        }
-    }
-
-    val useKey = !hasToken && key.isNotBlank()
-    val ready = server.isNotBlank() && (useKey || (text.isNotBlank() && handicap.isNotBlank() && (hasToken || name.isNotBlank())))
-
-    AppScaffoldPlain("Play with a group", onBack) {
-        Text("Groups need a Phone Golf server. Your solo card stays on this phone.", style = MaterialTheme.typography.bodySmall)
-        if (!hasToken) {
-            OutlinedTextField(name, { name = it }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (joining) Button(onClick = {}) { Text("Join with a code") } else OutlinedButton(onClick = { joining = true; text = "" }) { Text("Join with a code") }
-            if (!joining) Button(onClick = {}) { Text("Make a group") } else OutlinedButton(onClick = { joining = false; text = "" }) { Text("Make a group") }
-        }
-        if (!useKey) {
-            OutlinedTextField(
-                text, { text = if (joining) it.uppercase() else it },
-                label = { Text(if (joining) "Invite code" else "Group name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                handicap, { handicap = it.filter(Char::isDigit) }, label = { Text("Handicap") }, singleLine = true,
-                keyboardOptions = num, modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
-        if (advanced) {
-            OutlinedTextField(server, { server = it }, label = { Text("Server URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            if (!hasToken) {
-                OutlinedTextField(key, { key = it }, label = { Text("I have a player key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("With a key, you sign in as that player. No name or code is needed.", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        ErrorText(error)
-        Button(
-            enabled = !busy && ready,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                busy = true; error = null
-                scope.launch {
-                    try {
-                        val url = server.trim().trimEnd('/')
-                        val token = when {
-                            hasToken -> prefs.token!!
-                            useKey -> key.trim().also { Api(url, it).me() }
-                            else -> createdToken ?: Api(url, null).createPlayer(name.trim()).second.also { createdToken = it }
-                        }
-                        if (!useKey) {
-                            val api = Api(url, token)
-                            if (joining) api.joinGroup(text.trim(), handicap.toInt()) else api.createGroup(text.trim(), handicap.toInt())
-                        }
-                        prefs.serverUrl = url
-                        prefs.signInToServer(token)
-                        onDone()
-                    } catch (e: Exception) {
-                        error = if (e is ApiException) e.message else "Could not reach the server: ${e.message}"
-                    } finally { busy = false }
-                }
-            },
-        ) { Text(if (useKey) "Sign in" else if (joining) "Join" else "Make group") }
-        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Back") }
-    }
-}
-
-@Composable
-private fun AppScaffoldPlain(title: String, onBack: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Scaffold { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
-            content()
-        }
-    }
 }
 
 // ---- group -----------------------------------------------------------------
@@ -588,11 +533,12 @@ fun CourseScreen(prefs: Prefs, nav: Nav, courseId: String) {
 
 @Composable
 fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val uri = LocalUriHandler.current
     val local = prefs.isLocal
     var name by remember { mutableStateOf("") }
-    var server by remember { mutableStateOf(prefs.serverUrl) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmOut by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -601,7 +547,8 @@ fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
     var hcp by remember { mutableStateOf<HandicapInfo?>(null) }
     var showHcp by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { runCatching { name = prefs.backend().me().name } }
+    var meId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { runCatching { prefs.backend().me().let { name = it.name; meId = it.id } } }
     LaunchedEffect(reload) {
         try {
             val be = prefs.backend()
@@ -614,6 +561,14 @@ fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
     }
 
     AppScaffold("Settings", nav) {
+        item {
+            SectionCard {
+                TextButton(onClick = { nav.push(Screen.HowTo) }) { Text("How to play") }
+                // The pages are on the server of the build (web/privacy.html, web/terms.html).
+                TextButton(onClick = { uri.openUri("${prefs.serverUrl}/privacy") }) { Text("Privacy policy") }
+                TextButton(onClick = { uri.openUri("${prefs.serverUrl}/terms") }) { Text("Terms of use") }
+            }
+        }
         val h = hcp
         val gid = hcpGroup
         if (h != null && gid != null) item {
@@ -633,7 +588,34 @@ fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
                     Text("Score ${h.needsDays} more day(s) to get a suggested handicap.")
                 }
                 TextButton(onClick = { showHcp = true }) { Text("Set a different number") }
-                Text("Handicap changes start tomorrow.", style = MaterialTheme.typography.bodySmall)
+                Text("Your handicap is your normal day. Lower it to make the game harder. A change starts tomorrow.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        // The difficulty of the round. Only the player who started it can change it.
+        val round = featuredIn(groups)?.second
+        if (round != null && round.status != "finished") item {
+            SectionCard("This round: ${round.name}") {
+                if (local || round.createdBy == meId) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Scoring.DIFFICULTIES.forEach { d ->
+                            val on = d == round.difficulty
+                            val pick = {
+                                scope.launch {
+                                    runCatching { prefs.backend().setDifficulty(round.id, d) }.onFailure { message = it.message }
+                                    reload++
+                                }
+                                Unit
+                            }
+                            if (on) Button(onClick = pick) { Text(difficultyLabel(d)) }
+                            else OutlinedButton(onClick = pick) { Text(difficultyLabel(d)) }
+                        }
+                    }
+                    Text("${difficultyText(round.difficulty)} A change starts tomorrow${if (local) "" else ", for all players"}.",
+                        style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("${difficultyText(round.difficulty)} The player who started the round can change it.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         item {
@@ -647,34 +629,44 @@ fun SettingsScreen(prefs: Prefs, nav: Nav, onChanged: () -> Unit) {
             }
         }
         item {
-            SectionCard("Play with a group") {
+            SectionCard("Play with friends") {
                 if (local) {
                     if (prefs.token != null) {
                         Button(onClick = { prefs.mode = "server"; onChanged() }) { Text("Back to group play") }
-                    } else {
-                        Button(onClick = { nav.push(Screen.GroupFlow(true)) }) { Text("Play with a group") }
-                        Text("Groups need a Phone Golf server. Your solo card stays on this phone.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Button(onClick = { nav.push(Screen.Invite) }) { Text("Invite friends to this round") }
+                    OutlinedButton(onClick = { nav.push(Screen.Join(null)) }) { Text("Join a friend's round") }
+                    Text("Friends join with a link. Your solo card stays on this phone.", style = MaterialTheme.typography.bodySmall)
+                    if (prefs.token == null) {
+                        // Advanced: play as a player from another device.
+                        var key by remember { mutableStateOf("") }
+                        OutlinedTextField(key, { key = it }, label = { Text("I have a player key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        if (key.isNotBlank()) OutlinedButton(onClick = {
+                            scope.launch {
+                                runCatching { Api(prefs.serverUrl, key.trim()).me() }
+                                    .onSuccess { prefs.signInToServer(key.trim()); onChanged() }
+                                    .onFailure { message = it.message }
+                            }
+                        }) { Text("Sign in with the key") }
                     }
                 } else {
                     groups.forEach { g ->
                         TextButton(onClick = { nav.push(Screen.Group(g.id)) }) { Text("Group: ${g.name}") }
                     }
-                    OutlinedButton(onClick = { nav.push(Screen.GroupFlow(true)) }) { Text("Join another group") }
-                    OutlinedButton(onClick = { nav.push(Screen.GroupFlow(false)) }) { Text("Make a group") }
+                    Button(onClick = { nav.push(Screen.Invite) }) { Text("Invite friends") }
+                    OutlinedButton(onClick = { nav.push(Screen.Join(null)) }) { Text("Join a friend's round") }
                     OutlinedButton(onClick = {
                         clipboard.setText(AnnotatedString(prefs.token.orEmpty()))
                         message = "Player key copied."
                     }) { Text("Copy player key") }
                     Text("This key is your login. Paste it on another device to play as the same person. Keep it private.", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(server, { server = it }, label = { Text("Server URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedButton(onClick = { prefs.serverUrl = server; message = "Server saved." }) { Text("Save server") }
                     Button(onClick = {
                         scope.launch {
                             runCatching {
                                 if (prefs.hasSolo) prefs.mode = "local"
                                 else {
                                     prefs.startLocal(name.trim().ifBlank { "Me" }, hcp?.current ?: 60)
-                                    prefs.startSoloRound()
+                                    prefs.startSoloRound(Catalog.first(context))
                                 }
                             }.onSuccess { onChanged() }.onFailure { message = it.message }
                         }

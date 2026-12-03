@@ -147,16 +147,17 @@ struct PaperScorecard: View {
             ScorecardTotals(cards: board.leaderboard, meId: meId)
 
             HStack(spacing: 8) {
-                ScoreMarkView(text: "12", color: Golf.red, circle: true, double: false); Text("under").font(.caption)
-                ScoreMarkView(text: "40", color: Golf.paperInk, circle: false, double: false); Text("over").font(.caption)
-                ScoreMarkView(text: "8", color: Golf.red, circle: true, double: true); Text("10+").font(.caption)
+                ScoreMarkView(text: "6", color: Golf.red, circle: true, double: true); Text("−2").font(.caption)
+                ScoreMarkView(text: "8", color: Golf.red, circle: true, double: false); Text("−1").font(.caption)
+                ScoreMarkView(text: "10", color: Golf.paperInk, circle: false, double: false); Text("+1").font(.caption)
+                ScoreMarkView(text: "12", color: Golf.paperInk, circle: false, double: true); Text("+2").font(.caption)
                 if board.leaderboard.contains(where: { $0.holes.contains { $0.pencil == true } }) {
                     ScoreMarkView(text: "55", color: Golf.pencil, circle: nil, double: false); Text("not signed").font(.caption)
                 }
             }
             .foregroundStyle(Golf.paperInk)
             .padding(.horizontal, 12)
-            Text("Numbers are literal unlocks or pickups. Target = handicap + par.")
+            Text("Numbers are literal unlocks or pickups. Under the target is −1, 25% under is −2. \(Difficulty.text(board.course.difficulty))")
                 .font(.caption2).foregroundStyle(Golf.paperMuted)
                 .lineLimit(compact ? 1 : nil).minimumScaleFactor(compact ? 0.8 : 1)
                 .padding(.horizontal, 12).padding(.bottom, compact ? 8 : 12)
@@ -323,9 +324,9 @@ private struct ScoreMark: View {
             // Pencil: the count is from Screen Time and the player did not sign for it.
             let pencil = hole.pencil == true
             if t < 0 {
-                ScoreMarkView(text: "\(g)", color: pencil ? Golf.pencil : Golf.red, circle: true, double: t <= -10)
+                ScoreMarkView(text: "\(g)", color: pencil ? Golf.pencil : Golf.red, circle: true, double: t <= -2)
             } else if t > 0 {
-                ScoreMarkView(text: "\(g)", color: pencil ? Golf.pencil : Golf.paperInk, circle: false, double: t >= 10)
+                ScoreMarkView(text: "\(g)", color: pencil ? Golf.pencil : Golf.paperInk, circle: false, double: t >= 2)
             } else {
                 ScoreMarkView(text: "\(g)", color: pencil ? Golf.pencil : Golf.paperInk, circle: nil, double: false)
             }
@@ -385,14 +386,14 @@ struct ScoreStrip: View {
         let total: Int? = (card?.thru ?? 0) > 0 ? card?.totalToPar : nil
         HStack(spacing: 8) {
             switch course.status {
-            case "active": plaque("HOLE", "\(course.currentHole ?? 0)", "of 18")
+            case "active": plaque("HOLE", "\(course.currentHole ?? 0)", hole.map { "par \($0.par)" } ?? "of 18")
             case "upcoming": plaque("HOLE", "–", "starts \(Fmt.pretty(course.startDate))")
             default: plaque("HOLE", "F", "final")
             }
             if let h = hole, let g = h.gross {
-                plaque("TODAY", "\(g)", "target \(h.handicap + h.par)", color: Golf.toParColor(h.toPar, base: Golf.plaqueInk))
+                plaque("TODAY", "\(g)", "target \(h.goal)", color: Golf.toParColor(h.toPar, base: Golf.plaqueInk))
             } else if let h = hole {
-                plaque("TARGET", "\(h.handicap + h.par)", "pickups today")
+                plaque("TARGET", "\(h.goal)", "pickups today")
             } else {
                 plaque("HANDICAP", card.map { "\($0.handicap)" } ?? "–", "pickups a day")
             }

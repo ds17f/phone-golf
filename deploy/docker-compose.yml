@@ -1,11 +1,14 @@
 # The Phone Golf stack on the public server (the deadly box, Hetzner). The
 # container joins the shared external `web` network. deadly's Caddy
 # (deadly-monorepo, docs/docs/developer/hosting-phone-golf.md) reaches it by
-# name as `phone-golf:3000`, with TLS for {$GOLF_ADDRESS}. It has no host
-# ports.
+# name, with TLS. It has no host ports.
 #
-# deploy.yml copies this file and .env to /opt/phone-golf. The SQLite database
-# is in /opt/phone-golf/data. The folder is easy to copy and back up.
+#   prod: container phone-golf,     /opt/phone-golf,     phonegolf.com
+#   dev:  container phone-golf-dev, /opt/phone-golf-dev, dev.phonegolf.com
+#
+# deploy.yml copies this file and .env to the folder. The SQLite database is in
+# <folder>/data. The folder is easy to copy and back up. prod and dev have
+# different databases.
 
 x-logging: &default-logging
   driver: json-file
@@ -17,7 +20,16 @@ x-logging: &default-logging
 services:
   app:
     image: ${REGISTRY:-ghcr.io/ds17f/phone-golf}/app:${IMAGE_TAG:-latest}
-    container_name: phone-golf
+    container_name: ${CONTAINER_NAME:-phone-golf}
+    environment:
+      # Universal Links (iOS) and App Links (Android) for the invite links.
+      - APPLE_APP_IDS=${APPLE_APP_IDS:-}
+      - ANDROID_CERT_SHA256=${ANDROID_CERT_SHA256:-}
+      # The store pages for the homepage and its QR code. Empty: "Soon".
+      - APP_STORE_URL=${APP_STORE_URL:-}
+      - PLAY_STORE_URL=${PLAY_STORE_URL:-}
+      # Caddy is the only way in (no host ports), thus X-Forwarded-For is true.
+      - TRUST_PROXY=true
     restart: unless-stopped
     logging: *default-logging
     volumes:

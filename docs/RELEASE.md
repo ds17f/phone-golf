@@ -47,7 +47,7 @@ Thus, set the display before you make a screenshot:
 | Variable              | Use                                                        |
 | --------------------- | ---------------------------------------------------------- |
 | `IOS_TEAM_ID`         | The Apple team ID. The iOS release needs it.                |
-| `API_BASE_URL`        | Optional. The server address in the store apps. The default is `https://phonegolf.makersundays.com`. |
+| `API_BASE_URL`        | Optional. The server address in the store apps. The default is `https://phonegolf.com`. |
 | `PLAY_RELEASE_STATUS` | Optional. The default is `draft`. Set it to `completed` after the app is public in Google Play. |
 | `LINUX_RUNNER`        | Optional. The label of your own Linux runner.               |
 | `MACOS_RUNNER`        | Optional. The label of your own Mac runner.                 |
@@ -77,7 +77,7 @@ PLACE. IF YOU LOSE THE KEY, YOU MUST ASK GOOGLE FOR A NEW UPLOAD KEY.
 3. In "Users and permissions", give the service account access to the app.
 4. Complete the store entry: the description, the screenshots, the data safety
    form and the content rating. The privacy policy address is
-   <https://ds17f.github.io/phone-golf/privacy.html>.
+   <https://phonegolf.com/privacy>.
 5. Complete the declaration for the permission `PACKAGE_USAGE_STATS`. The app
    uses it only to count the unlocks of each day.
 6. Push the first tag. The first upload of a new app can fail through the API.
@@ -113,7 +113,7 @@ PLACE. IF YOU LOSE THE KEY, YOU MUST ASK GOOGLE FOR A NEW UPLOAD KEY.
 6. In App Store Connect, make the app with the bundle ID `com.phonegolf.app`.
 7. Complete the store entry: the description, the screenshots, the privacy
    answers and the age rating. The privacy policy address is
-   <https://ds17f.github.io/phone-golf/privacy.html>.
+   <https://phonegolf.com/privacy>.
 8. Push the first tag.
 
 ## Checks
