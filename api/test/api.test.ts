@@ -252,6 +252,57 @@ describe("api", () => {
     // The next round of the group keeps the difficulty.
     const next = await call("POST", `/api/groups/${r.body.group.id}/courses`, ann, { layout: "augusta", startDate: "2026-11-30" });
     expect(next.body.course).toMatchObject({ difficulty: "easy" });
+
+    // On the last hole, no hole is after today: nothing changes.
+    const late = await call("PUT", `/api/courses/${id}/difficulty`, ann, { difficulty: "hard" }, "2026-11-29");
+    expect(late.status).toBe(409);
+  });
+
+  it("does not change the pars of a real course", async () => {
+    const ann = await newPlayer("Ann");
+    const r = await call("POST", "/api/rounds", ann, { layout: "pebble", startDate: TODAY, handicap: 80 });
+    expect((await call("PATCH", `/api/courses/${r.body.course.id}/holes/3`, ann, { par: 9 })).status).toBe(403);
+  });
+
+  it("plays one round at a time: a join or a new round leaves the open rounds", async () => {
+    const ann = await newPlayer("Ann");
+    const ben = await newPlayer("Ben");
+    const a = await call("POST", "/api/rounds", ann, { layout: "pebble", startDate: TODAY, handicap: 80 });
+    const b = await call("POST", "/api/rounds", ben, { layout: "augusta", startDate: TODAY, handicap: 40 });
+    // A finished round stays in the history.
+    const old = await call("POST", "/api/rounds", ben, { layout: "augusta", startDate: "2026-10-01", handicap: 40 });
+
+    await call("POST", "/api/groups/join", ben, { code: a.body.group.inviteCode, handicap: 40 });
+    const ids = (await call("GET", "/api/groups", ben)).body.groups.map((g: { id: string }) => g.id);
+    expect(ids).toContain(a.body.group.id);
+    expect(ids).not.toContain(b.body.group.id);
+    expect(ids).toContain(old.body.group.id);
+
+    // A new round leaves the round of Ann.
+    const c = await call("POST", "/api/rounds", ben, { layout: "sawgrass", startDate: TODAY, handicap: 40 });
+    const after = (await call("GET", "/api/groups", ben)).body.groups.map((g: { id: string }) => g.id);
+    expect(after).toContain(c.body.group.id);
+    expect(after).not.toContain(a.body.group.id);
+  });
+
+  it("limits the guesses of codes from one address", async () => {
+    const limited = buildApp({ dbPath: ":memory:", guessLimit: 3 }).app;
+    const codes = await Promise.all([1, 2, 3, 4].map(() => limited.inject({ url: "/api/invites/ZZZZZZ" })));
+    expect(codes.map((r) => r.statusCode)).toEqual([404, 404, 404, 429]);
+    const login = await limited.inject({ method: "POST", url: "/api/login", payload: { code: "AAAA-BBBB" } });
+    expect(login.statusCode).toBe(429);
+  });
+
+  it("keeps a $ in a name as text in the preview of an invite", async () => {
+    const withWeb = buildApp({ dbPath: ":memory:", webDir: new URL("../../web", import.meta.url).pathname }).app;
+    const p = await withWeb.inject({ method: "POST", url: "/api/players", payload: { name: "Ann $' $&", platform: "ios" } });
+    const t = p.json().token;
+    const r = await withWeb.inject({
+      method: "POST", url: "/api/rounds", headers: { authorization: `Bearer ${t}`, "x-local-date": TODAY },
+      payload: { layout: "pebble", startDate: TODAY, handicap: 80 },
+    });
+    const page = await withWeb.inject({ url: `/r/${r.json().group.inviteCode}` });
+    expect(page.body).toContain("Join Ann $' $&#38;'s round of Phone Golf");
   });
 
   it("signs a browser in with a one-time code from the app", async () => {

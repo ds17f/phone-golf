@@ -45,8 +45,9 @@ targets:
             CFBundleURLSchemes: [phonegolf]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        # Debug only: the text of the "Local Network" prompt (Config/Debug.xcconfig).
-        NSLocalNetworkUsageDescription: $(PG_LOCAL_NETWORK_REASON)
+        # iOS asks with this text before the app connects to a computer on the
+        # Wi-Fi. Only a test build with a server from Local.xcconfig does that.
+        NSLocalNetworkUsageDescription: Phone Golf connects only to the Phone Golf server. A test build can use a server on your Wi-Fi.
         NSCameraUsageDescription: Phone Golf uses the camera only to scan the QR code of an invite from a friend.
     entitlements:
       path: PhoneGolf/PhoneGolf.entitlements

@@ -198,6 +198,10 @@ actor LocalBackend: Backend {
         }
         let c = d.courses[i]
         let t = today()
+        // Same rule as the server: with no hole after today, nothing can change.
+        guard Scoring.addDays(c.startDate, c.pars.count - 1) > t else {
+            throw ApiError(status: 409, message: "The round has no more holes after today. Change the difficulty of the next round.")
+        }
         d.courses[i].difficulties = c.pars.indices.map { h in
             Scoring.addDays(c.startDate, h) > t ? difficulty : c.difficulty(h)
         }

@@ -34,6 +34,10 @@ export interface AppOptions {
   appStoreUrl?: string;
   /** The Google Play page of the app. Without it, the homepage says "coming soon". */
   playStoreUrl?: string;
+  /** Behind a proxy (Caddy): read the client address from X-Forwarded-For, for the rate limits. */
+  trustProxy?: boolean;
+  /** The most guesses from one address in one minute, for the codes that need no key. */
+  guessLimit?: number;
 }
 
 interface Player {
@@ -99,7 +103,19 @@ const dateSchema = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as cons
 
 export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
   const db = openDb(opts.dbPath);
-  const app = Fastify({ logger: opts.logger ?? false });
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: opts.trustProxy ?? false });
+
+  // A small rate limit for the routes that a script could use to guess a code:
+  // the sign-in code and the invite codes. One window of one minute for each address.
+  const guessLimit = opts.guessLimit ?? 30;
+  const guesses = new Map<string, { start: number; n: number }>();
+  const limitGuesses = (req: FastifyRequest) => {
+    const t = Date.now();
+    if (guesses.size > 10_000) for (const [k, v] of guesses) if (t - v.start > 60_000) guesses.delete(k);
+    const g = guesses.get(req.ip);
+    if (!g || t - g.start > 60_000) guesses.set(req.ip, { start: t, n: 1 });
+    else if (++g.n > guessLimit) throw new HttpError(429, "Too many tries. Wait one minute, then try again.");
+  };
   const catalog = loadCatalog(opts.catalogPath);
   const layoutById = new Map(catalog.map((c) => [c.id, c]));
 
@@ -158,7 +174,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
 
   const courseRow = (courseId: string) => {
     const c = db.prepare("SELECT * FROM courses WHERE id = ?").get(courseId) as
-      | { id: string; group_id: string; name: string; start_date: string; created_by: string }
+      | { id: string; group_id: string; name: string; start_date: string; created_by: string; layout: string | null }
       | undefined;
     if (!c) throw new HttpError(404, "Course not found");
     return c;
@@ -264,6 +280,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
   // What an invite link shows before the friend has a player: the round, the
   // host and the players. No key is necessary. It shows no scores.
   app.get<{ Params: { code: string } }>("/api/invites/:code", async (req) => {
+    limitGuesses(req);
     const g = db
       .prepare("SELECT id, name, owner_id FROM groups WHERE invite_code = ?")
       .get(req.params.code.trim().toUpperCase()) as { id: string; name: string; owner_id: string } | undefined;
@@ -299,6 +316,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
     "/api/login",
     { schema: { body: { type: "object", required: ["code"], properties: { code: { type: "string", maxLength: 20 } } } } },
     async (req) => {
+      limitGuesses(req);
       const hash = hashToken(normalizeLoginCode(req.body.code));
       const row = db
         .prepare("SELECT player_id, expires_at FROM login_codes WHERE code_hash = ?")
@@ -518,6 +536,17 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
       ).run(groupId, playerId, handicap, now());
     };
 
+    // A player plays one round at a time: when the player joins or starts a
+    // round, the player leaves each other group with a round that is not
+    // finished. A finished round stays in the history.
+    const leaveOpenRounds = (playerId: string, exceptGroupId: string, today: string) => {
+      db.prepare(
+        `DELETE FROM memberships WHERE player_id = ? AND group_id <> ? AND group_id IN (
+           SELECT c.group_id FROM courses c JOIN holes h ON h.course_id = c.id
+           GROUP BY c.id HAVING MAX(h.date) >= ?)`,
+      ).run(playerId, exceptGroupId, today);
+    };
+
     authed.get("/api/groups", async (req) => {
       const today = localToday(req);
       const ids = db
@@ -574,7 +603,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
         const already = db
           .prepare("SELECT 1 FROM memberships WHERE group_id = ? AND player_id = ?")
           .get(g.id, req.player.id);
-        if (!already) tx(() => addMember(g.id, req.player.id, req.body.handicap));
+        if (!already) {
+          tx(() => {
+            addMember(g.id, req.player.id, req.body.handicap);
+            leaveOpenRounds(req.player.id, g.id, localToday(req));
+          });
+        }
         return { group: groupSummary(g.id, localToday(req)) };
       },
     );
@@ -735,6 +769,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
             "INSERT INTO groups (id, name, invite_code, owner_id, created_at) VALUES (?, ?, ?, ?, ?)",
           ).run(groupId, `${req.player.name}'s round`.slice(0, 40), code, req.player.id, now());
           addMember(groupId, req.player.id, handicap);
+          leaveOpenRounds(req.player.id, groupId, localToday(req));
           return insertCourse(groupId, layout!.name, startDate, layout!.id, pars, req.player.id, req.body.difficulty);
         });
         const group = groupSummary(groupId, localToday(req));
@@ -749,6 +784,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
         const c = courseRow(req.params.id);
         requireMember(c.group_id, req.player.id);
         if (c.created_by !== req.player.id) throw new HttpError(403, "Only the course creator can change par");
+        // A round on a course of the catalog has the pars of the real holes.
+        if (c.layout) throw new HttpError(403, "The pars of a real course do not change");
         const hole = Number(req.params.hole);
         const r = db
           .prepare("UPDATE holes SET par = ? WHERE course_id = ? AND hole = ?")
@@ -770,7 +807,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
           throw new HttpError(403, "Only the player who started the round can change its difficulty");
         }
         const today = localToday(req);
-        db.prepare("UPDATE holes SET difficulty = ? WHERE course_id = ? AND date > ?").run(req.body.difficulty, c.id, today);
+        const r = db.prepare("UPDATE holes SET difficulty = ? WHERE course_id = ? AND date > ?").run(req.body.difficulty, c.id, today);
+        if (r.changes === 0) throw new HttpError(409, "The round has no more holes after today. Change the difficulty of the next round.");
         const next = addDays(today, 1);
         return { difficulty: req.body.difficulty, effectiveDate: next < c.start_date ? c.start_date : next };
       },
@@ -844,7 +882,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
     const withPreview = (title: string, description: string) =>
       page.replace(
         "<!--preview-->",
-        `<meta property="og:title" content="${attr(title)}">\n  <meta property="og:description" content="${attr(description)}">`,
+        // A function: "$" in a name is text, not a replacement pattern.
+        () => `<meta property="og:title" content="${attr(title)}">\n  <meta property="og:description" content="${attr(description)}">`,
       );
 
     // The invite link. The web page shows the round and a way to join.

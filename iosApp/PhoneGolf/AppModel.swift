@@ -147,18 +147,34 @@ final class AppModel: ObservableObject {
     /// website can show it. The holes, the start day and the handicap stay. The
     /// counts that the player typed go too. Pickups that only Screen Time has
     /// show in grey until the player signs for them. The solo card stays on the phone.
+    ///
+    /// If the player has a round on the server that is not finished, the app
+    /// uses it: the link that friends have stays good. Each step can run again:
+    /// after an error, a second try uses the same player and the same round, and
+    /// sends the counts that are not on the server yet.
     func goOnline(name: String) async throws {
         guard let round = try await LocalBackend.shared.export() else {
             throw ApiError(status: 400, message: "Tee off first. Then you can invite friends.")
         }
         let key = try await ensurePlayer(name: name)
         let server = Api(baseURL: serverURL, token: key)
-        if (try? await server.me())?.name != name { _ = try? await server.rename(name) }
-        // One round at a time: leave an older shared round that is not finished.
-        try await leaveOpenRounds(server, except: nil)
-        _ = try await server.startRound(layout: round.layout.id, startDate: round.startDate, handicap: round.handicap,
-                                        difficulty: round.difficulty)
-        for s in round.scores { try? await server.putScore(date: s.date, count: s.count) }
+        let me = try await server.me()
+        if me.name != name { _ = try? await server.rename(name) }
+        let courseId: String
+        if let open = Featured.pick(try await server.groups()), open.course.status != "finished" {
+            courseId = open.course.id
+        } else {
+            // The server makes the round and leaves the other open rounds (one round at a time).
+            courseId = try await server.startRound(layout: round.layout.id, startDate: round.startDate, handicap: round.handicap,
+                                                   difficulty: round.difficulty).1.id
+        }
+        // The typed counts of the days of the round that the server does not have.
+        let board = try await server.leaderboard(courseId: courseId)
+        let card = board.leaderboard.first { $0.playerId == me.id }
+        let missing = Set((card?.holes ?? []).filter { $0.gross == nil }.map(\.date))
+        for s in round.scores where missing.contains(s.date) {
+            try await server.putScore(date: s.date, count: s.count)
+        }
         playWithGroup(token: key)
     }
 
@@ -167,17 +183,9 @@ final class AppModel: ObservableObject {
     func join(code: String, name: String, handicap: Int) async throws {
         let key = try await ensurePlayer(name: name)
         let server = Api(baseURL: serverURL, token: key)
-        let joined = try await server.joinGroup(code: code, handicap: handicap)
-        try await leaveOpenRounds(server, except: joined.id)
+        // The server leaves the other open rounds (one round at a time).
+        _ = try await server.joinGroup(code: code, handicap: handicap)
         playWithGroup(token: key)
-    }
-
-    /// Leaves each group that has a round that is not finished. A finished round stays in the history.
-    private func leaveOpenRounds(_ server: Api, except: String?) async throws {
-        for g in try await server.groups() where g.id != except
-            && g.courses.contains(where: { $0.status != "finished" }) {
-            try await server.leaveGroup(g.id)
-        }
     }
 
     /// Goes back to the solo card. Does not sign out of the server.

@@ -22,6 +22,8 @@ const { app } = buildApp({
   // The store pages, for the homepage and the QR code. See README, "Store links".
   appStoreUrl: process.env.APP_STORE_URL,
   playStoreUrl: process.env.PLAY_STORE_URL,
+  // Caddy is in front of the app (deploy/docker-compose.yml). The app has no host port.
+  trustProxy: process.env.TRUST_PROXY === "true",
 });
 app.listen({ port, host }).catch((err) => {
   app.log.error(err);

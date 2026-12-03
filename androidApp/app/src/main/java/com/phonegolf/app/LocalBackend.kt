@@ -210,6 +210,10 @@ class LocalBackend(
         val start = LocalDate.parse(c.getString("startDate"))
         val n = c.getJSONArray("pars").length()
         val t = today()
+        // Same rule as the server: with no hole after today, nothing can change.
+        if (start.plusDays((n - 1).toLong()) <= t) {
+            throw ApiException(409, "The round has no more holes after today. Change the difficulty of the next round.")
+        }
         c.put("difficulties", JSONArray(List(n) { i -> if (start.plusDays(i.toLong()) > t) difficulty else difficultyOf(c, i) }))
         Unit
     }

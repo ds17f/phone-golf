@@ -187,7 +187,9 @@ function wireCodeForm(id, next) {
   form(document.getElementById(id), async ({ code }) => {
     const r = await api("POST", "/api/login", { code });
     store.set(r.token);
-    if (next) location.href = next;
+    // Only a path on this site: "next" comes from the address, and a
+    // "javascript:" or "//other.site" value would run code or leave the site.
+    if (next && /^\/(?![\/\\])/.test(next)) location.href = next;
     else goHome();
     await boot();
   });
@@ -532,7 +534,21 @@ async function viewHome() {
     : `<h1>${esc(c.name)} · final</h1><p class="sub">The round is finished.</p>`;
 
   const signRows = [...unsigned, ...(todayHole ? [todayHole] : [])];
+  // Friends join with a link. As in the apps, the round shows only the Invite
+  // button at the top left. The link and the QR code are in a dialog.
+  const invite = c.status === "finished" ? "" : `
+    <p class="invite-bar"><button id="invite-open" class="small">＋ Invite</button></p>
+    <dialog id="invite-d" class="teeoff invite-row" aria-labelledby="invite-h">
+      <form method="dialog" class="x"><button aria-label="Close">✕</button></form>
+      <h2 id="invite-h">Invite friends</h2>
+      <p class="muted">Send this link, or let a friend scan the code with the camera of the phone.
+        Your friends join this round, and the leaderboard shows all of you.</p>
+      <img class="qr invite-qr" src="/r/${esc(pick.group.inviteCode)}/qr.svg" width="180" height="180" alt="QR code of the invite link">
+      <div class="row"><div><input readonly id="invite" value="${esc(inviteUrl(pick.group))}" aria-label="Invite link"></div>
+        <div style="flex:0 0 auto"><button id="copy" class="ghost">Copy link</button></div></div>
+    </dialog>`;
   $app.innerHTML = `
+    ${invite}
     ${headline}
     ${stripHtml(c, mine, today)}
     ${signRows.length ? `<section class="card sign">
@@ -542,14 +558,6 @@ async function viewHome() {
     </section>` : ""}
     ${paperHtml(data, today)}
     ${data.leaderboard.length > 1 ? boardHtml(data, today) : ""}
-    <section class="card invite-row">
-      <h2>Invite friends</h2>
-      <p class="muted">Send this link, or let a friend scan the code with the camera of the phone.
-        Your friends join this round, and the leaderboard shows all of you.</p>
-      <img class="qr invite-qr" src="/r/${esc(pick.group.inviteCode)}/qr.svg" width="180" height="180" alt="QR code of the invite link">
-      <div class="row"><div><input readonly id="invite" value="${esc(inviteUrl(pick.group))}" aria-label="Invite link"></div>
-        <div style="flex:0 0 auto"><button id="copy" class="ghost">Copy link</button></div></div>
-    </section>
     ${c.status === "finished" ? `<p><button id="next">Start the next round</button></p>` : ""}`;
 
   $app.querySelectorAll("form.signrow").forEach((f) =>
@@ -559,7 +567,10 @@ async function viewHome() {
     }),
   );
   wirePar(pick.course.id, viewHome);
-  document.getElementById("copy").addEventListener("click", async (e) => {
+  const dialog = document.getElementById("invite-d");
+  document.getElementById("invite-open")?.addEventListener("click", () => dialog.showModal());
+  dialog?.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+  document.getElementById("copy")?.addEventListener("click", async (e) => {
     const input = document.getElementById("invite");
     input.select();
     try { await navigator.clipboard.writeText(input.value); } catch { document.execCommand("copy"); }

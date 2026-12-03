@@ -59,18 +59,15 @@ private suspend fun Prefs.ensurePlayer(name: String): String {
     return t
 }
 
-/** A player plays one round at a time: leave each other round that is not finished. */
-private suspend fun leaveOpenRounds(api: Api, except: String?) {
-    for (g in api.groups()) {
-        if (g.id == except) continue
-        if (g.courses.any { it.status != "finished" }) api.leaveGroup(g.id)
-    }
-}
-
 /**
  * Puts the solo round on the server, so that friends can join it. The course,
  * the first day, the handicap, the difficulty and the counts go with it. The
  * solo card stays on this phone.
+ *
+ * If the player has a round on the server that is not finished, the app uses
+ * it: the link that friends have stays good. Each step can run again: after an
+ * error, a second try uses the same player and the same round, and sends the
+ * counts that are not on the server yet.
  */
 suspend fun Prefs.goOnline(name: String) {
     val local = LocalBackend(localFile)
@@ -82,12 +79,17 @@ suspend fun Prefs.goOnline(name: String) {
     val handicap = local.handicap(LocalBackend.GROUP_ID).current
     val key = ensurePlayer(name)
     val api = Api(serverUrl, key)
-    if (api.me().name != name) api.rename(name)
-    leaveOpenRounds(api, except = null)
-    api.startRound(layout, LocalDate.parse(round.startDate), handicap, round.difficulty)
+    val me = api.me()
+    if (me.name != name) api.rename(name)
+    val open = featuredIn(api.groups())?.second?.takeIf { it.status != "finished" }
+    // The server makes the round and leaves the other open rounds (one round at a time).
+    val courseId = open?.id ?: api.startRound(layout, LocalDate.parse(round.startDate), handicap, round.difficulty).second.id
+    // The counts of the days of the round that the server does not have.
+    val card = api.leaderboard(courseId).cards.firstOrNull { it.playerId == me.id }
+    val missing = card?.holes.orEmpty().filter { it.gross == null }.map { it.date }.toSet()
     val today = LocalDate.now().toString()
-    for (s in local.scores().filter { it.date >= round.startDate && it.date <= today }) {
-        runCatching { api.putScore(LocalDate.parse(s.date), s.count, s.metric, s.source) }
+    for (s in local.scores().filter { it.date in missing && it.date <= today }) {
+        api.putScore(LocalDate.parse(s.date), s.count, s.metric, s.source)
     }
     signInToServer(key)
 }
@@ -97,7 +99,7 @@ suspend fun Prefs.joinRound(code: String, name: String, handicap: Int) {
     val key = ensurePlayer(name)
     val api = Api(serverUrl, key)
     if (api.me().name != name && name.isNotBlank()) api.rename(name)
-    val g = api.joinGroup(code, handicap)
-    leaveOpenRounds(api, except = g.id)
+    // The server leaves the other open rounds (one round at a time).
+    api.joinGroup(code, handicap)
     signInToServer(key)
 }

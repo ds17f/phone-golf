@@ -79,6 +79,11 @@ class LocalBackendTest {
         // The next round keeps the difficulty.
         val next = b.createRound(LocalBackend.GROUP_ID, layouts.first { it.id == "augusta" }, today.plusDays(20))
         assertEquals("hard", next.difficulty)
+
+        // On the last hole, no hole is after today: the change is refused.
+        val last = b.createRound(LocalBackend.GROUP_ID, sawgrass, today.minusDays(17))
+        val e = runCatching { b.setDifficulty(last.id, "easy") }.exceptionOrNull()
+        assertEquals(409, (e as ApiException).status)
     }
 
     @Test
