@@ -52,4 +52,47 @@ platform :ios do
       changelog: (ENV["RELEASE_NOTES"] || "").strip
     )
   end
+  desc "Print the state of the app in App Store Connect. It changes nothing."
+  lane :store_status do
+    app_store_connect_api_key(
+      key_id: ENV.fetch("APP_STORE_CONNECT_KEY_ID"),
+      issuer_id: ENV.fetch("APP_STORE_CONNECT_ISSUER_ID"),
+      key_filepath: File.expand_path("../../.secrets/asc-key.p8", __dir__),
+      in_house: false
+    )
+    app = Spaceship::ConnectAPI::App.find("com.phonegolf.app")
+    UI.user_error!("No app with the bundle ID com.phonegolf.app") unless app
+    UI.header("App")
+    UI.message("#{app.name} (id #{app.id}, SKU #{app.sku})")
+
+    UI.header("App Store versions")
+    begin
+      versions = app.get_app_store_versions(includes: "build")
+      UI.message("none") if versions.empty?
+      versions.each do |v|
+        build = v.build ? "build #{v.build.version}" : "no build"
+        UI.message("#{v.platform} #{v.version_string}: #{v.app_version_state || v.app_store_state}, #{build}, release #{v.release_type}")
+      end
+    rescue => e
+      UI.error("Could not read the versions: #{e.message}")
+    end
+
+    UI.header("Builds (newest first)")
+    begin
+      Spaceship::ConnectAPI::Build.all(app_id: app.id, sort: "-uploadedDate", limit: 10).each do |b|
+        UI.message("#{b.app_version} (#{b.version}): #{b.processing_state}, uploaded #{b.uploaded_date}, expired #{b.expired}")
+      end
+    rescue => e
+      UI.error("Could not read the builds: #{e.message}")
+    end
+
+    UI.header("Review submissions")
+    begin
+      subs = app.get_review_submissions
+      UI.message("none") if subs.empty?
+      subs.each { |r| UI.message("#{r.platform}: #{r.state}, submitted #{r.submitted_date.inspect}") }
+    rescue => e
+      UI.error("Could not read the review submissions: #{e.message}")
+    end
+  end
 end
