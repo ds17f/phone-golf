@@ -49,8 +49,12 @@ value removes the link.
 
 ## F-Droid
 
-F-Droid builds the `foss` flavor from the source of each `android/v*` tag. It
-signs the APK with the F-Droid key. The recipe is in
+F-Droid builds the `foss` flavor from the source of each `android/v*` tag. The
+build is reproducible: F-Droid compares its APK with the APK of the GitHub
+release (`Binaries` in the recipe). If the two are the same, F-Droid
+publishes our signed APK. Thus the F-Droid APK and the website APK are the same
+file, with the same key. If they are different, F-Droid does not publish the
+version. Make sure that the release workflow made the APK of the tag. The recipe is in
 `fdroid/com.phonegolf.app.yml`. The store text and the pictures come from
 `androidApp/fastlane/metadata` (the `fastlane` link in the root of the
 repository).
