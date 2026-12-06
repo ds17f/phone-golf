@@ -41,9 +41,31 @@ fun target(h: HoleResult) = h.target
 /** The score (-2 to +2) for a live count on a hole. */
 fun toParOf(count: Int, h: HoleResult) = Scoring.holeScore(count, h.target)
 
-/** Big value and small line for the ROUND plaque. */
-fun roundPlaque(card: PlayerCard?, c: Course): Pair<String, String> {
-    val value = if (card == null || card.thru == 0) "–" else formatToPar(card.totalToPar)
-    val sub = if (c.status == "finished") "final" else "thru ${card?.thru ?: 0}"
+/** The holes before [today] that have a score. Today is not over, so its score can still change. */
+fun finishedHoles(card: PlayerCard, today: String): List<HoleResult> =
+    card.holes.filter { it.date < today && it.toPar != null }
+
+/** The round score to par without today. Null when no hole before today has a score. */
+fun recordedToPar(card: PlayerCard?, today: String): Int? =
+    card?.let { finishedHoles(it, today) }?.takeIf { it.isNotEmpty() }?.sumOf { it.toPar ?: 0 }
+
+/**
+ * Big value and small line for the ROUND plaque. The big value is the score of
+ * the finished days only. While today is not over, the small line also shows
+ * the round score if the day ends now ([todayCount] on the hole of today).
+ */
+fun roundPlaque(card: PlayerCard?, c: Course, today: String, todayCount: Int? = null): Pair<String, String> {
+    if (c.status == "finished") {
+        val value = if (card == null || card.thru == 0) "–" else formatToPar(card.totalToPar)
+        return value to "final"
+    }
+    val done = card?.let { finishedHoles(it, today) }.orEmpty()
+    val value = if (done.isEmpty()) "–" else formatToPar(done.sumOf { it.toPar ?: 0 })
+    val hole = todayHole(card, today)
+    val sub = if (hole != null && todayCount != null) {
+        "thru ${done.size} · now ${formatToPar(done.sumOf { it.toPar ?: 0 } + toParOf(todayCount, hole))}"
+    } else {
+        "thru ${done.size}"
+    }
     return value to sub
 }

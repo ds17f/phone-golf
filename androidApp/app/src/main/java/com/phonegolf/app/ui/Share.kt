@@ -53,9 +53,6 @@ import com.phonegolf.app.inviteCodeIn
 import com.phonegolf.app.inviteQrUrl
 import com.phonegolf.app.inviteUrl
 import com.phonegolf.app.joinRound
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -183,6 +180,11 @@ fun JoinScreen(prefs: Prefs, nav: Nav, startCode: String?, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val code = inviteCodeIn(text)
+    // The scanner depends on the build: Google Play services (play) or ZXing (foss).
+    val scan = rememberQrScanner(
+        onScan = { raw -> if (inviteCodeIn(raw) != null) text = raw else error = "That QR code is not a Phone Golf invite." },
+        onError = { error = it },
+    )
 
     LaunchedEffect(Unit) {
         if (prefs.hasSolo) runCatching {
@@ -204,16 +206,7 @@ fun JoinScreen(prefs: Prefs, nav: Nav, startCode: String?, onDone: () -> Unit) {
         item {
             SectionCard {
                 if (invite == null) {
-                    Button(onClick = {
-                        // The camera of Google Play services. It needs no camera permission.
-                        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-                        GmsBarcodeScanning.getClient(context, options).startScan()
-                            .addOnSuccessListener { b ->
-                                val raw = b.rawValue.orEmpty()
-                                if (inviteCodeIn(raw) != null) text = raw else error = "That QR code is not a Phone Golf invite."
-                            }
-                            .addOnFailureListener { error = "Could not start the scanner: ${it.message}" }
-                    }, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = scan, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text("  Scan the QR code")
                     }

@@ -34,17 +34,22 @@ test: api-typecheck api-test android-test
 
 # ---- Android -----------------------------------------------------------------
 # Debug builds talk to http://10.0.2.2:$(DEV_PORT) (the host, seen from the emulator).
-# Release:  cd androidApp && ./gradlew assembleRelease (uses https://phonegolf.com)
+# Release:  cd androidApp && ./gradlew assemblePlayRelease (uses https://phonegolf.com)
+# Flavors: play (Google Play, QR scanner of Google Play services) and foss
+# (F-Droid and the website APK, QR scanner of ZXing). Example: make android-install ANDROID_FLAVOR=foss
 ADB_DEVICE ?= emulator-5554
+ANDROID_FLAVOR ?= play
+ANDROID_FLAVOR_CAP = $(shell echo $(ANDROID_FLAVOR) | sed 's/^./\U&/')
+ANDROID_DEBUG_APK = androidApp/app/build/outputs/apk/$(ANDROID_FLAVOR)/debug/app-$(ANDROID_FLAVOR)-debug.apk
 
 android-build:
-	cd androidApp && ./gradlew assembleDebug
+	cd androidApp && ./gradlew assemblePlayDebug assembleFossDebug
 
 android-test:
-	cd androidApp && ./gradlew testDebugUnitTest
+	cd androidApp && ./gradlew testPlayDebugUnitTest testFossDebugUnitTest
 
 android-install: android-build
-	adb -s $(ADB_DEVICE) install -r androidApp/app/build/outputs/apk/debug/app-debug.apk
+	adb -s $(ADB_DEVICE) install -r $(ANDROID_DEBUG_APK)
 
 # SwiftShader crashes on this machine; always use the host GPU.
 android-emulator:
@@ -89,7 +94,7 @@ homelab-deploy:
 
 # Debug-signed APK that talks to the home server. Install: make android-install-home ADB_DEVICE=<serial>
 android-build-home:
-	cd androidApp && ./gradlew assembleDebug -PapiBaseUrl=$(GOLF_URL)
+	cd androidApp && ./gradlew assemble$(ANDROID_FLAVOR_CAP)Debug -PapiBaseUrl=$(GOLF_URL)
 
 android-install-home: android-build-home
-	adb -s "$(ADB_DEVICE)" install -r androidApp/app/build/outputs/apk/debug/app-debug.apk
+	adb -s "$(ADB_DEVICE)" install -r $(ANDROID_DEBUG_APK)

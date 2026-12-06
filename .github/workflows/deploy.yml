@@ -9,7 +9,7 @@
 # Settings: the repository variable PROD_HOST (the IP address of the box), the
 # secret SSH_PRIVATE_KEY (the key of the `deploy` user), and optionally
 # APPLE_APP_IDS and ANDROID_CERT_SHA256 for the invite links, and APP_STORE_URL
-# and PLAY_STORE_URL for the homepage (see README).
+# PLAY_STORE_URL and FDROID_URL for the homepage (see README).
 name: deploy
 
 on:
@@ -81,10 +81,11 @@ jobs:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
           APP_STORE_URL: ${{ vars.APP_STORE_URL }}
           PLAY_STORE_URL: ${{ vars.PLAY_STORE_URL }}
+          FDROID_URL: ${{ vars.FDROID_URL }}
         run: |
           printf '%s\n' "IMAGE_TAG=${IMAGE_TAG}" "REGISTRY=ghcr.io/${REPO}" "CONTAINER_NAME=${CONTAINER}" \
             "APPLE_APP_IDS=${APPLE_APP_IDS}" "ANDROID_CERT_SHA256=${ANDROID_CERT_SHA256}" \
-            "APP_STORE_URL=${APP_STORE_URL}" "PLAY_STORE_URL=${PLAY_STORE_URL}" \
+            "APP_STORE_URL=${APP_STORE_URL}" "PLAY_STORE_URL=${PLAY_STORE_URL}" "FDROID_URL=${FDROID_URL}" \
             | ssh -i ~/.ssh/id_deploy "$SERVER" "cat > $APP_DIR/.env && chmod 600 $APP_DIR/.env"
 
       - name: Copy the compose file

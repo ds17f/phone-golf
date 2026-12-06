@@ -1,6 +1,8 @@
-# Android release. A tag `android/v1.2.3` builds the signed bundle, makes a
-# GitHub release and sends the bundle to the internal test track of Google
-# Play. See docs/RELEASE.md for the secrets.
+# Android release. A tag `android/v1.2.3` builds the signed bundle (play
+# flavor) and the signed APK (foss flavor), makes a GitHub release with the
+# APK and sends the bundle to the internal test track of Google Play. The
+# website gives the APK at /android.apk. F-Droid builds the same tag from the
+# source. See docs/RELEASE.md for the secrets.
 name: Android release
 
 on:
@@ -35,9 +37,13 @@ jobs:
 
       - name: Find the version
         run: |
-          echo "VERSION_NAME=${GITHUB_REF_NAME#android/v}" >> "$GITHUB_ENV"
-          # The version code must increase with each upload to Google Play.
-          echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+          # The version is in androidApp/version.properties. The tag must agree with it.
+          VERSION_NAME=$(sed -n 's/^versionName=//p' androidApp/version.properties)
+          if [ "android/v$VERSION_NAME" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not agree with versionName=$VERSION_NAME in androidApp/version.properties."
+            exit 1
+          fi
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
 
       - name: Write the secrets to files
         env:
@@ -61,9 +67,7 @@ jobs:
       - name: Build the signed bundle and APK
         run: |
           cd androidApp
-          ./gradlew bundleRelease assembleRelease \
-            -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE" \
-            -PapiBaseUrl="$API_BASE_URL"
+          ./gradlew bundlePlayRelease assembleFossRelease -PapiBaseUrl="$API_BASE_URL"
 
       - name: Read the release notes
         run: |
@@ -79,17 +83,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp androidApp/app/build/outputs/apk/release/app-release.apk "phone-golf-$VERSION_NAME.apk"
+          cp androidApp/app/build/outputs/apk/foss/release/app-foss-release.apk "phone-golf-$VERSION_NAME.apk"
           gh release create "$GITHUB_REF_NAME" --title "Android v$VERSION_NAME" \
             --notes-file /tmp/notes.md "phone-golf-$VERSION_NAME.apk" \
-            androidApp/app/build/outputs/bundle/release/app-release.aab
+            androidApp/app/build/outputs/bundle/playRelease/app-play-release.aab
 
       - name: Send the bundle to Google Play (internal test)
         env:
           PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
         run: |
           cd androidApp
-          bundle exec fastlane upload_internal aab:"$GITHUB_WORKSPACE/androidApp/app/build/outputs/bundle/release/app-release.aab"
+          bundle exec fastlane upload_internal aab:"$GITHUB_WORKSPACE/androidApp/app/build/outputs/bundle/playRelease/app-play-release.aab"
 
       - name: Remove the secrets
         if: always()

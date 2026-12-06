@@ -242,6 +242,11 @@ The store links come from these variables. Without them, the homepage shows
 | -------- | ------- |
 | `APP_STORE_URL` | `https://apps.apple.com/app/id<number>` |
 | `PLAY_STORE_URL` | `https://play.google.com/store/apps/details?id=com.phonegolf.app` |
+| `FDROID_URL` | `https://f-droid.org/packages/com.phonegolf.app/` |
+
+The homepage also links to `/android.apk`, the APK of the newest Android
+release on GitHub. The variable `APK_GITHUB_REPO` (default
+`ds17f/phone-golf`) sets the repository. See `docs/RELEASE.md`.
 
 Set them as repository variables. `deploy.yml` writes them on the box.
 

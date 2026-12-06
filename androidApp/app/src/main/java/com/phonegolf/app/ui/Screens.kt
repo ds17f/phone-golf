@@ -84,6 +84,7 @@ import com.phonegolf.app.featuredIn
 import com.phonegolf.app.holePlaque
 import com.phonegolf.app.roundPlaque
 import com.phonegolf.app.target
+import com.phonegolf.app.recordedToPar
 import com.phonegolf.app.todayHole
 import com.phonegolf.app.toParOf
 private val dayFmt = DateTimeFormatter.ofPattern("EEE MMM d")
@@ -292,13 +293,15 @@ fun RoundScreen(prefs: Prefs, nav: Nav) {
             val hh = todayHole(me, todayStr)
             val count = if (hasAccess) (live ?: hh?.gross) else null
             val todayToPar = if (count != null && hh != null) toParOf(count, hh) else null
-            val round = roundPlaque(me, b.course)
+            // ROUND counts the finished days only. Today is not over: the small line shows the score if the day ends now.
+            val round = roundPlaque(me, b.course, todayStr, count ?: hh?.gross)
+            val roundToPar = if (b.course.status == "finished") me?.takeIf { it.thru > 0 }?.totalToPar else recordedToPar(me, todayStr)
             item {
                 ScoreStrip(
                     listOf(
                         Plaque("HOLE", hole.first, Golf.PlaqueInk, hole.second),
                         Plaque("TODAY", if (count != null && hh != null) "$count" else "–", toParInk(todayToPar), hh?.let { "target ${target(it)}" } ?: ""),
-                        Plaque("ROUND", round.first, if (me != null && me.thru > 0 && me.totalToPar < 0) Golf.Red else Golf.PlaqueInk, round.second),
+                        Plaque("ROUND", round.first, if (roundToPar != null && roundToPar < 0) Golf.Red else Golf.PlaqueInk, round.second),
                     ),
                 )
             }

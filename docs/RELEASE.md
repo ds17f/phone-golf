@@ -1,23 +1,93 @@
 # Release guide
 
-This guide tells you how to send Phone Golf to Google Play and to the App
-Store. The release workflows are in `.github/workflows`.
+This guide tells you how to send Phone Golf to Google Play, F-Droid, the
+website and the App Store. The release workflows are in `.github/workflows`.
 
 ## How to make a release
 
 1. Add a section for the version to `androidApp/CHANGELOG.md` or
    `iosApp/CHANGELOG.md`. Use the heading `## [1.2.3]`.
-2. Commit the change and push it to `main`.
-3. Make a tag and push it:
+2. Android only: in `androidApp/version.properties`, set `versionName` to the
+   new version. Increase `versionCode` by 1.
+3. Commit the change and push it to `main`.
+4. Make a tag and push it:
    - Android: `git tag android/v1.2.3 && git push origin android/v1.2.3`
    - iOS: `git tag ios/v1.2.3 && git push origin ios/v1.2.3`
 
-The Android workflow builds the signed bundle, makes a GitHub release and sends
-the bundle to the internal test track of Google Play. The iOS workflow builds
-the store app, sends it to TestFlight and makes a GitHub release.
+The Android workflow builds the signed bundle and the signed APK. It makes a
+GitHub release with the APK. Then it sends the bundle to the internal test
+track of Google Play. The iOS workflow builds the store app, sends it to
+TestFlight and makes a GitHub release.
 
-The version name comes from the tag. The build number is the run number of the
-workflow plus 100, thus each upload has a larger number.
+The Android version is in `androidApp/version.properties`. The workflow stops
+if the tag and `versionName` are different. Google Play and F-Droid accept a
+build only if its `versionCode` is larger than the last `versionCode`.
+
+The iOS version name comes from the tag. The iOS build number is the run
+number of the workflow plus 100.
+
+## Android flavors
+
+The Android app has two flavors. Only the QR scanner of the invites is
+different.
+
+| Flavor | Where it goes                     | QR scanner              | Camera permission |
+| ------ | --------------------------------- | ----------------------- | ----------------- |
+| `play` | Google Play (the bundle)          | Google Play services    | No                |
+| `foss` | F-Droid, and the APK on the website | ZXing (free software) | Yes               |
+
+The scanner code is in `androidApp/app/src/<flavor>/.../QrScanner.kt`. The two
+flavors have the same application ID. A phone cannot change from one flavor to
+the other without a new install, because the signatures are different.
+
+## APK on the website
+
+`https://phonegolf.com/android.apk` sends the browser to the APK of the newest
+`android/v*` release on GitHub. The homepage shows the link under the store
+buttons. The server variable `APK_GITHUB_REPO` sets the repository. An empty
+value removes the link.
+
+## F-Droid
+
+F-Droid builds the `foss` flavor from the source of each `android/v*` tag. It
+signs the APK with the F-Droid key. The recipe is in
+`fdroid/com.phonegolf.app.yml`. The store text and the pictures come from
+`androidApp/fastlane/metadata` (the `fastlane` link in the root of the
+repository).
+
+To add the app to F-Droid:
+
+1. Push a tag that has the `foss` flavor. Make sure that the `Builds` entry of
+   the recipe has the values of this tag.
+2. Use the fork <https://gitlab.com/ds17f/fdroiddata> (local copy:
+   `~/Developer/fdroiddata`). Make a new branch from `upstream/master`. The
+   name of the branch is the application ID. The fork must be public, and the
+   branch must not be protected.
+3. Copy the recipe to `metadata/com.phonegolf.app.yml` in the fork.
+4. Set `commit` to the full 40-character hash of the tag
+   (`git rev-parse 'android/v1.2.0^{commit}'`). F-Droid rejects a tag name or
+   a branch name in this field.
+5. Do not add `Description`, `Summary`, a changelog or pictures to the recipe.
+   F-Droid reads them from `androidApp/fastlane/metadata` in this repository.
+   Put the changelog of a version in `changelogs/<versionCode>.txt`.
+6. Use only the categories of `config/categories.yml` in fdroiddata. For
+   example, `Games` is not a category now.
+7. In the fork, run `fdroid lint com.phonegolf.app` and
+   `fdroid build -v -l com.phonegolf.app`.
+8. Open a merge request to `fdroid/fdroiddata` with the title
+   `New app: Phone Golf`. Use the `Default` merge request template (the new
+   app template) and mark each item of the checklist. Do not replace it with
+   free text: the reviewers close a merge request that does not use the
+   template. Answer the questions of the reviewers.
+
+After F-Droid publishes the app, F-Droid builds each new tag automatically.
+Then do these steps:
+
+1. Set the server variable `FDROID_URL` to
+   `https://f-droid.org/packages/com.phonegolf.app/`.
+2. Add the SHA-256 fingerprint of the F-Droid key to `ANDROID_CERT_SHA256`.
+   Also add the fingerprint of the website APK key. Without them, the invite
+   links do not open these two builds.
 
 ## Store entry files for Google Play
 

@@ -1,0 +1,2 @@
+- The round score counts only the days that are finished. Today is not over, so the round plaque also shows your score if the day ends now.
+- First F-Droid build, with a free QR scanner (ZXing).

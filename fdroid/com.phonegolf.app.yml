@@ -1,0 +1,40 @@
+# The F-Droid recipe of Phone Golf. Copy this file to metadata/ in a fork of
+# https://gitlab.com/fdroid/fdroiddata and open a merge request there.
+# See docs/RELEASE.md, "F-Droid".
+Categories:
+  - Casual Game
+  - Digital Wellbeing
+License: MIT
+AuthorName: Damian Silbergleith
+WebSite: https://phonegolf.com
+SourceCode: https://github.com/ds17f/phone-golf
+IssueTracker: https://github.com/ds17f/phone-golf/issues
+Changelog: https://github.com/ds17f/phone-golf/blob/HEAD/androidApp/CHANGELOG.md
+
+AutoName: Phone Golf
+
+RepoType: git
+Repo: https://github.com/ds17f/phone-golf.git
+
+Builds:
+  # The first tag with the foss flavor. Set the values of androidApp/version.properties.
+  # commit must be the full hash of the tag: git rev-parse 'android/v1.2.0^{commit}'.
+  # F-Droid rejects a tag name or a branch name here.
+  - versionName: 1.2.0
+    versionCode: 103
+    commit: FULL_HASH_OF_android/v1.2.0
+    subdir: androidApp/app
+    gradle:
+      - foss
+    # The Google Play flavor has the QR scanner of Google Play services. The
+    # foss flavor does not use it. Remove it, so that the scanner finds no
+    # non-free code.
+    rm:
+      - androidApp/app/src/play
+    prebuild: sed -i -e '/playImplementation/d' build.gradle.kts
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^android/v.*$
+UpdateCheckData: androidApp/version.properties|versionCode=(\d+)|.|versionName=(.+)
+CurrentVersion: 1.2.0
+CurrentVersionCode: 103
