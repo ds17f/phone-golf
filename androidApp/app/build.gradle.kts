@@ -68,6 +68,11 @@ android {
         create("play") { dimension = "store" }
         create("foss") { dimension = "store" }
     }
+    // F-Droid rejects the "Dependency metadata" block that AGP puts in the APK
+    // signature: only Google can read it. The bundle for Google Play keeps it.
+    dependenciesInfo {
+        includeInApk = false
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

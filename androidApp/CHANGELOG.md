@@ -2,6 +2,10 @@
 
 The release workflow reads the section of a version for the release notes.
 
+## [1.2.1]
+
+- The APK has no Google dependency block in its signature, so that F-Droid can publish it.
+
 ## [1.2.0]
 
 - The round score counts only the days that are finished. Today is not over, so the round plaque also shows your score if the day ends now.
