@@ -144,7 +144,7 @@ struct PaperScorecard: View {
 
             ScorecardHalf(label: "OUT", range: 1...9, cards: board.leaderboard, meId: meId, today: today, onTap: onTapHole)
             ScorecardHalf(label: "IN", range: 10...18, cards: board.leaderboard, meId: meId, today: today, onTap: onTapHole)
-            ScorecardTotals(cards: board.leaderboard, meId: meId)
+            ScorecardTotals(cards: board.leaderboard, meId: meId, today: today)
 
             HStack(spacing: 8) {
                 ScoreMarkView(text: "6", color: Golf.red, circle: true, double: true); Text("−2").font(.caption)
@@ -283,10 +283,11 @@ private struct ScorecardHalf: View {
     }
 }
 
-/// Out, In, Tot and the total to par for each player.
+/// Out, In, Tot and the total to par for each player. The total to par leaves out today: today is not over.
 private struct ScorecardTotals: View {
     let cards: [PlayerCard]
     let meId: String?
+    let today: String
 
     var body: some View {
         VStack(spacing: 0) {
@@ -303,8 +304,10 @@ private struct ScorecardTotals: View {
                     Card.cell(nil, h: Card.playerH) { Card.num(Card.sum(p.holes.filter { $0.hole > 9 }), bold: true) }
                     Card.cell(nil, h: Card.playerH, bg: Card.shade) { Card.num(Card.sum(p.holes), bold: true) }
                     Card.cell(nil, h: Card.playerH, bg: Card.shade) {
-                        if p.thru > 0 {
-                            Card.num(Fmt.toPar(p.totalToPar), bold: true, color: Golf.toParColor(p.totalToPar, base: Golf.paperInk))
+                        let done = p.holes.filter { $0.date < today && $0.toPar != nil }
+                        if !done.isEmpty {
+                            let toPar = done.reduce(0) { $0 + ($1.toPar ?? 0) }
+                            Card.num(Fmt.toPar(toPar), bold: true, color: Golf.toParColor(toPar, base: Golf.paperInk))
                         }
                     }
                 }
@@ -383,7 +386,14 @@ struct ScoreStrip: View {
 
     var body: some View {
         let hole = card?.holes.first { $0.date == today }
-        let total: Int? = (card?.thru ?? 0) > 0 ? card?.totalToPar : nil
+        // Today is not over: the big number counts the finished days only.
+        // The small line also shows the round score if the day ends now.
+        let done = card?.holes.filter { $0.date < today && $0.toPar != nil } ?? []
+        let recorded = done.reduce(0) { $0 + ($1.toPar ?? 0) }
+        let finished = course.status == "finished"
+        let total: Int? = finished ? ((card?.thru ?? 0) > 0 ? card?.totalToPar : nil) : (done.isEmpty ? nil : recorded)
+        let roundSub: String = finished ? "final"
+            : hole?.toPar.map { "thru \(done.count) · now \(Fmt.toPar(recorded + $0))" } ?? "thru \(done.count)"
         HStack(spacing: 8) {
             switch course.status {
             case "active": plaque("HOLE", "\(course.currentHole ?? 0)", hole.map { "par \($0.par)" } ?? "of 18")
@@ -397,7 +407,7 @@ struct ScoreStrip: View {
             } else {
                 plaque("HANDICAP", card.map { "\($0.handicap)" } ?? "–", "pickups a day")
             }
-            plaque("ROUND", Fmt.toPar(total), course.status == "finished" ? "final" : "thru \(card?.thru ?? 0)",
+            plaque("ROUND", Fmt.toPar(total), roundSub,
                    color: Golf.toParColor(total, base: Golf.plaqueInk))
         }
         .padding(10)

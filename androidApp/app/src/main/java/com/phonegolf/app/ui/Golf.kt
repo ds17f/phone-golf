@@ -37,6 +37,7 @@ import com.phonegolf.app.HoleResult
 import com.phonegolf.app.Leaderboard
 import com.phonegolf.app.PlayerCard
 import com.phonegolf.app.formatToPar
+import com.phonegolf.app.recordedToPar
 import java.time.LocalDate
 import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
@@ -179,7 +180,7 @@ fun PaperScorecard(b: Leaderboard, meId: String?, today: String) {
         }
         ScorecardHalf("OUT", 1..9, b.cards, meId, today)
         ScorecardHalf("IN", 10..18, b.cards, meId, today)
-        Totals(b.cards, meId)
+        Totals(b.cards, meId, today)
         Legend()
         Text(
             "Numbers are literal unlocks or pickups. Under the target is −1, 25% under is −2. ${difficultyText(b.course.difficulty)}",
@@ -242,9 +243,9 @@ private fun PlayerName(p: PlayerCard) {
     }
 }
 
-/** OUT, IN, TOT and to-par for each player. Same label width as the halves. */
+/** OUT, IN, TOT and to-par for each player. Same label width as the halves. To-par leaves out today: today is not over. */
 @Composable
-private fun Totals(cards: List<PlayerCard>, meId: String?) {
+private fun Totals(cards: List<PlayerCard>, meId: String?, today: String) {
     if (cards.firstOrNull()?.holes.isNullOrEmpty()) return
     Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp).fillMaxWidth().border(2.dp, Golf.PaperInk)) {
         Row {
@@ -262,7 +263,7 @@ private fun Totals(cards: List<PlayerCard>, meId: String?) {
                 Cell(Modifier.weight(1f), PlayerRowH) { Num(sumGross(inn), size = 12) }
                 Cell(Modifier.weight(1f), PlayerRowH, SumBg) { Num(sumGross(p.holes), bold = true, size = 12) }
                 Cell(Modifier.weight(1f), PlayerRowH, SumBg) {
-                    if (p.thru > 0) Num(formatToPar(p.totalToPar), bold = true, size = 12, color = toParColor(p.totalToPar, Golf.PaperInk))
+                    recordedToPar(p, today)?.let { Num(formatToPar(it), bold = true, size = 12, color = toParColor(it, Golf.PaperInk)) }
                 }
             }
         }

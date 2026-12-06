@@ -203,7 +203,7 @@ function wireCodeForm(id, next) {
 
 let apps = null;
 async function getApps() {
-  apps ??= await api("GET", "/api/apps").catch(() => ({ ios: null, android: null }));
+  apps ??= await api("GET", "/api/apps").catch(() => ({ ios: null, android: null, fdroid: null, apk: null }));
   return apps;
 }
 
@@ -213,7 +213,13 @@ function storeLinks(a) {
   const link = (url, name, sub) => url
     ? `<a class="store" href="${esc(url)}" rel="noopener"><small>${sub}</small><b>${name}</b></a>`
     : `<span class="store soon" aria-disabled="true"><small>Soon on</small><b>${name}</b></span>`;
-  return `<div class="stores">${link(a.ios, "App Store", "iPhone")}${link(a.android, "Google Play", "Android")}</div>`;
+  // Android with no Google Play: F-Droid, or the APK from this site.
+  const other = [
+    a.fdroid ? `<a href="${esc(a.fdroid)}" rel="noopener">F-Droid</a>` : "",
+    a.apk ? `<a href="${esc(a.apk)}">the APK</a>` : "",
+  ].filter(Boolean).join(" or ");
+  return `<div class="stores">${link(a.ios, "App Store", "iPhone")}${link(a.android, "Google Play", "Android")}</div>` +
+    (other ? `<p class="fineprint">Android with no Google Play: get ${other}.</p>` : "");
 }
 
 // A sample front nine at Rock Beach (the pebble layout), with the real pars. Handicap 76.
@@ -639,15 +645,21 @@ function scorecardHalf(label, from, to, holes, board, today, mine) {
     </table>`;
 }
 
-// Out, In, Tot and the total to par for each player.
-function totalsHtml(board) {
+// The total to par of the finished days. Today is not over, so it is not in it. Null with no finished day.
+function recordedToPar(p, today) {
+  const done = p.holes.filter((x) => x.date < today && x.toPar !== null);
+  return done.length ? done.reduce((a, x) => a + x.toPar, 0) : null;
+}
+
+// Out, In, Tot and the total to par for each player. The total to par leaves out today.
+function totalsHtml(board, today) {
   return `
     <table class="scorecard totals">
       <thead><tr class="r-hole"><th></th><th class="tot">Out</th><th class="tot">In</th><th class="tot">Tot</th><th class="tot">±</th></tr></thead>
       <tbody>${board.map((p) => `<tr class="${p.playerId === me?.id ? "me" : ""}">
           <td class="pname"><span>${esc(p.name)}</span><small>hcp ${p.handicap}</small></td>
           <td>${sumGross(nine(p.holes, 1, 9))}</td><td>${sumGross(nine(p.holes, 10, 18))}</td>
-          <td class="tot">${sumGross(p.holes)}</td><td class="tot">${p.thru ? fmtToPar(p.totalToPar) : ""}</td>
+          <td class="tot">${sumGross(p.holes)}</td><td class="tot">${((n) => (n === null ? "" : fmtToPar(n)))(recordedToPar(p, today))}</td>
         </tr>`).join("")}</tbody>
     </table>`;
 }
@@ -667,7 +679,7 @@ function paperHtml({ course, holes, leaderboard }, today) {
       </div>
       <div class="half">${scorecardHalf("Out", 1, 9, holes, leaderboard, today, mine)}</div>
       <div class="half">${scorecardHalf("In", 10, 18, holes, leaderboard, today, mine)}</div>
-      <div class="half">${totalsHtml(leaderboard)}</div>
+      <div class="half">${totalsHtml(leaderboard, today)}</div>
       ${legendHtml()}
       <p class="fine">Numbers are literal unlocks or pickups. Under the target is a birdie, 25% under is an eagle. ${difficultyText(course.difficulty)}
         ${mine ? "You made this course: tap a par to change it." : ""}</p>
@@ -694,7 +706,17 @@ function stripHtml(course, p, today) {
   const mid = !h ? plaque("Handicap", p ? p.handicap : "–", "a day")
     : h.gross !== null ? plaque("Today", `<span class="${h.toPar < 0 ? "under" : h.toPar === 0 ? "even" : "over"}">${h.gross}</span>`, `target ${h.target}`)
     : plaque("Target", h.target, "today");
-  const round = plaque("Round", p?.thru ? fmtToPar(p.totalToPar) : "–", course.status === "finished" ? "final" : `thru ${p?.thru ?? 0}`);
+  // Today is not over: the big number counts the finished days only.
+  // The small line also shows the round score if the day ends now.
+  let round;
+  if (course.status === "finished") {
+    round = plaque("Round", p?.thru ? fmtToPar(p.totalToPar) : "–", "final");
+  } else {
+    const done = (p?.holes ?? []).filter((x) => x.date < today && x.toPar !== null);
+    const recorded = done.reduce((a, x) => a + x.toPar, 0);
+    const now = h && h.toPar !== null ? ` · now ${fmtToPar(recorded + h.toPar)}` : "";
+    round = plaque("Round", done.length ? fmtToPar(recorded) : "–", `thru ${done.length}${now}`);
+  }
   return `<section class="strip" aria-label="Scoreboard">${hole}${mid}${round}</section>`;
 }
 
