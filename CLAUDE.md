@@ -136,6 +136,12 @@ you change a rule, change all three files and their tests:
   `LINUX_RUNNER` and `MACOS_RUNNER` select your own runners.
 - `.github/workflows/android-release.yml`, `ios-release.yml`: the store
   releases. A tag `android/v*` or `ios/v*` starts one. See `docs/RELEASE.md`.
+- Android flavors: `play` (Google Play, QR scanner of Google Play services, no
+  camera permission) and `foss` (F-Droid and `/android.apk`, ZXing scanner).
+  Only `src/<flavor>/.../QrScanner.kt` and the flavor manifests are different.
+  Do not put Google Play services in `main`: F-Droid rejects it. The version
+  is in `androidApp/version.properties`. The F-Droid recipe is
+  `fdroid/com.phonegolf.app.yml`.
 - `.github/workflows/build-images.yml`, `deploy.yml`, `deploy/`: the public
   servers. `make publish` deploys `phonegolf.com`, `make publish-dev` deploys
   `dev.phonegolf.com`. The Caddy routes are in the deadly repo. See the

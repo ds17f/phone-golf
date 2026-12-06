@@ -34,6 +34,14 @@ export interface AppOptions {
   appStoreUrl?: string;
   /** The Google Play page of the app. Without it, the homepage says "coming soon". */
   playStoreUrl?: string;
+  /** The F-Droid page of the app. Without it, the homepage shows no F-Droid link. */
+  fdroidUrl?: string;
+  /**
+   * The GitHub repository ("owner/name") with the Android releases. /android.apk
+   * sends the browser to the APK of the newest android/v* release. Without it,
+   * there is no /android.apk.
+   */
+  apkRepo?: string;
   /** Behind a proxy (Caddy): read the client address from X-Forwarded-For, for the rate limits. */
   trustProxy?: boolean;
   /** The most guesses from one address in one minute, for the codes that need no key. */
@@ -236,7 +244,35 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
   app.get("/api/health", async () => ({ ok: true }));
 
   // The store pages of the apps, for the homepage. Null: not in the store yet.
-  app.get("/api/apps", async () => ({ ios: opts.appStoreUrl || null, android: opts.playStoreUrl || null }));
+  app.get("/api/apps", async () => ({
+    ios: opts.appStoreUrl || null,
+    android: opts.playStoreUrl || null,
+    fdroid: opts.fdroidUrl || null,
+    apk: opts.apkRepo ? "/android.apk" : null,
+  }));
+
+  // The APK for Android with no Google Play: the asset of the newest android/v*
+  // release on GitHub. The address is kept 10 minutes, so that the GitHub API
+  // gets few requests.
+  if (opts.apkRepo) {
+    let apk: { url: string; at: number } | undefined;
+    app.get("/android.apk", async (_req, reply) => {
+      if (!apk || Date.now() - apk.at > 10 * 60_000) {
+        const res = await fetch(`https://api.github.com/repos/${opts.apkRepo}/releases?per_page=30`, {
+          headers: { accept: "application/vnd.github+json", "user-agent": "phone-golf-server" },
+        }).catch(() => undefined);
+        const releases = res?.ok
+          ? ((await res.json()) as { tag_name: string; draft: boolean; prerelease: boolean; assets: { name: string; browser_download_url: string }[] }[])
+          : [];
+        const url = releases
+          .filter((r) => r.tag_name.startsWith("android/v") && !r.draft && !r.prerelease)
+          .flatMap((r) => r.assets.filter((a) => a.name.endsWith(".apk")))[0]?.browser_download_url;
+        if (url) apk = { url, at: Date.now() };
+      }
+      if (!apk) throw new HttpError(503, "The APK is not available now. Try again later.");
+      return reply.redirect(apk.url, 302);
+    });
+  }
 
   // The QR code of the homepage. It sends a phone to its store with /get.
   // Thus one code is good for iPhone and Android.
@@ -878,13 +914,33 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
     app.register(fastifyStatic, { root: opts.webDir });
     const page = readFileSync(join(opts.webDir, "index.html"), "utf8");
     const attr = (v: string) => v.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-    // The page with a preview for chat apps: "Join Ann's round".
-    const withPreview = (title: string, description: string) =>
-      page.replace(
-        "<!--preview-->",
-        // A function: "$" in a name is text, not a replacement pattern.
-        () => `<meta property="og:title" content="${attr(title)}">\n  <meta property="og:description" content="${attr(description)}">`,
-      );
+    // The page with a preview for chat apps and social sites: "Join Ann's round".
+    // The image and the page address must be absolute, so they come from the request.
+    const withPreview = (req: FastifyRequest, title: string, description: string) => {
+      const base = origin(req);
+      const url = base + req.url.split("?")[0];
+      const tags = [
+        `<meta property="og:type" content="website">`,
+        `<meta property="og:site_name" content="Phone Golf">`,
+        `<meta property="og:title" content="${attr(title)}">`,
+        `<meta property="og:description" content="${attr(description)}">`,
+        `<meta property="og:url" content="${attr(url)}">`,
+        `<meta property="og:image" content="${attr(base)}/img/og.png">`,
+        `<meta property="og:image:width" content="1200">`,
+        `<meta property="og:image:height" content="630">`,
+        `<meta property="og:image:alt" content="Phone Golf: a golf flag on a green">`,
+        `<meta name="twitter:card" content="summary_large_image">`,
+        `<meta name="twitter:title" content="${attr(title)}">`,
+        `<meta name="twitter:description" content="${attr(description)}">`,
+        `<meta name="twitter:image" content="${attr(base)}/img/og.png">`,
+      ].join("\n  ");
+      // A function: "$" in a name is text, not a replacement pattern.
+      return page.replace("<!--preview-->", () => tags);
+    };
+    const tagline = "Each day is a hole. Fewest phone pickups wins.";
+
+    // The homepage, with the preview. fastify-static gives the other files.
+    app.get("/", async (req, reply) => reply.type("text/html").send(withPreview(req, "Phone Golf", tagline)));
 
     // The invite link. The web page shows the round and a way to join.
     app.get<{ Params: { code: string } }>("/r/:code", async (req, reply) => {
@@ -900,10 +956,11 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
         : undefined;
       const html = g
         ? withPreview(
+            req,
             `Join ${g.host}'s round of Phone Golf`,
-            `${course ? course.name + ". " : ""}Each day is a hole. Fewest phone pickups wins.`,
+            `${course ? course.name + ". " : ""}${tagline}`,
           )
-        : withPreview("Phone Golf", "Each day is a hole. Fewest phone pickups wins.");
+        : withPreview(req, "Phone Golf", tagline);
       return reply.type("text/html").send(html);
     });
 
@@ -912,8 +969,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; db: DB } {
     app.get("/terms", async (_req, reply) => reply.type("text/html").sendFile("terms.html"));
 
     // A browser signs in with a code from the app.
-    app.get("/link", async (_req, reply) =>
-      reply.type("text/html").send(withPreview("Phone Golf", "Use Phone Golf on your computer.")),
+    app.get("/link", async (req, reply) =>
+      reply.type("text/html").send(withPreview(req, "Phone Golf", "Use Phone Golf on your computer.")),
     );
   }
 

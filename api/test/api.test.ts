@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 
@@ -385,10 +385,37 @@ describe("links", () => {
     expect((await stores.inject({ url: "/api/apps" })).json()).toEqual({
       ios: "https://apps.apple.com/app/id1",
       android: "https://play.google.com/store/apps/details?id=com.phonegolf.app",
+      fdroid: null,
+      apk: null,
     });
     // No store link: a phone also goes to the homepage.
     expect((await app.inject({ url: "/get", headers: { "user-agent": "iPhone" } })).headers.location).toBe("/#get");
-    expect((await app.inject({ url: "/api/apps" })).json()).toEqual({ ios: null, android: null });
+    expect((await app.inject({ url: "/api/apps" })).json()).toEqual({ ios: null, android: null, fdroid: null, apk: null });
+  });
+
+  it("sends /android.apk to the APK of the newest Android release", async () => {
+    const releases = [
+      { tag_name: "ios/v1.2.0", draft: false, prerelease: false, assets: [] },
+      { tag_name: "android/v1.2.0", draft: true, prerelease: false, assets: [{ name: "phone-golf-1.2.0.apk", browser_download_url: "https://x/draft.apk" }] },
+      { tag_name: "android/v1.1.0", draft: false, prerelease: false, assets: [
+        { name: "app-play-release.aab", browser_download_url: "https://x/app.aab" },
+        { name: "phone-golf-1.1.0.apk", browser_download_url: "https://x/phone-golf-1.1.0.apk" },
+      ] },
+    ];
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(releases), { status: 200 }));
+    try {
+      const withApk = buildApp({ dbPath: ":memory:", apkRepo: "ds17f/phone-golf" }).app;
+      expect((await withApk.inject({ url: "/api/apps" })).json().apk).toBe("/android.apk");
+      const res = await withApk.inject({ url: "/android.apk" });
+      expect(res.statusCode).toBe(302);
+      expect(res.headers.location).toBe("https://x/phone-golf-1.1.0.apk");
+      await withApk.inject({ url: "/android.apk" });
+      expect(fetch).toHaveBeenCalledTimes(1); // The second request uses the kept address.
+      expect(fetch.mock.calls[0][0]).toBe("https://api.github.com/repos/ds17f/phone-golf/releases?per_page=30");
+    } finally {
+      fetch.mockRestore();
+    }
+    expect((await app.inject({ url: "/android.apk" })).statusCode).toBe(404);
   });
 
   it("serves a QR code of an invite link", async () => {
@@ -421,5 +448,23 @@ describe("links", () => {
     expect(page.statusCode).toBe(200);
     expect(page.body).toContain(`<meta property="og:title" content="Join Ann's round of Phone Golf">`);
     expect(page.body).toContain("Rock Beach");
+  });
+
+  it("gives an image and an icon in the preview of each short link", async () => {
+    const web = buildApp({ dbPath: ":memory:", webDir: new URL("../../web", import.meta.url).pathname }).app;
+    const headers = { host: "phonegolf.com", "x-forwarded-proto": "https" };
+    for (const url of ["/", "/r/NOSUCH", "/link"]) {
+      const page = await web.inject({ url, headers });
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain(`<meta property="og:image" content="https://phonegolf.com/img/og.png">`);
+      expect(page.body).toContain(`<meta property="og:url" content="https://phonegolf.com${url}">`);
+      expect(page.body).toContain(`<meta name="twitter:card" content="summary_large_image">`);
+      expect(page.body).toContain(`<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">`);
+    }
+    for (const img of ["/img/og.png", "/img/apple-touch-icon.png", "/img/icon-192.png", "/img/favicon-32.png"]) {
+      const res = await web.inject({ url: img });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toBe("image/png");
+    }
   });
 });

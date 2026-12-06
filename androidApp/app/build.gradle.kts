@@ -17,9 +17,11 @@ android {
         // 28 = Android 9: first version that reports KEYGUARD_HIDDEN (unlock) usage events.
         minSdk = 28
         targetSdk = 36
-        // The release workflow sets the two version values from the git tag.
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
+        // The version is in androidApp/version.properties. F-Droid builds from
+        // the source, thus the version cannot come only from the release workflow.
+        val version = Properties().apply { load(rootProject.file("version.properties").inputStream()) }
+        versionCode = version.getProperty("versionCode").toInt()
+        versionName = version.getProperty("versionName")
         // Override at build time: ./gradlew assembleRelease -PapiBaseUrl=https://golf.example.com
         val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?) ?: "https://phonegolf.com"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
@@ -59,6 +61,13 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // play: Google Play. foss: F-Droid and the APK on the website. Only the
+    // QR scanner is different. The two have the same application ID.
+    flavorDimensions += "store"
+    productFlavors {
+        create("play") { dimension = "store" }
+        create("foss") { dimension = "store" }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -86,9 +95,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
-    // Scans the QR code of an invite. Google Play services shows the camera, so
-    // the app needs no camera permission.
-    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // The QR scanner of invites (src/<flavor>/.../QrScanner.kt).
+    // play: Google Play services shows the camera, thus no camera permission.
+    "playImplementation"("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // foss: ZXing is free software (Apache 2.0). F-Droid accepts no Google Play services.
+    "fossImplementation"("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

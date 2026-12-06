@@ -28,6 +28,9 @@ services:
       # The store pages for the homepage and its QR code. Empty: "Soon".
       - APP_STORE_URL=${APP_STORE_URL:-}
       - PLAY_STORE_URL=${PLAY_STORE_URL:-}
+      # F-Droid page (empty: no link), and the GitHub repository of /android.apk.
+      - FDROID_URL=${FDROID_URL:-}
+      - APK_GITHUB_REPO=${APK_GITHUB_REPO:-ds17f/phone-golf}
       # Caddy is the only way in (no host ports), thus X-Forwarded-For is true.
       - TRUST_PROXY=true
     restart: unless-stopped
