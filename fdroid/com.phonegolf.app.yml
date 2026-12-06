@@ -15,12 +15,13 @@ AutoName: Phone Golf
 
 RepoType: git
 Repo: https://github.com/ds17f/phone-golf.git
-Binaries: https://github.com/ds17f/phone-golf/releases/download/android/v%v/phone-golf-%v.apk
+Binaries: 
+  https://github.com/ds17f/phone-golf/releases/download/android/v%v/phone-golf-%v.apk
 
 Builds:
-  - versionName: 1.2.0
-    versionCode: 103
-    commit: 32ec854c9e12f915013219be71e725d00b609640
+  - versionName: 1.2.1
+    versionCode: 104
+    commit: 5ad94f116b137f5f33380cf66bbb1b8bf1e97e9e
     subdir: androidApp/app
     gradle:
       - foss
@@ -33,5 +34,5 @@ AllowedAPKSigningKeys: d8e1f30af679aa85c89e2f32eb2ca07a8d0e76afa0a03f141f6dc919e
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^android/v.*$
 UpdateCheckData: androidApp/version.properties|versionCode=(\d+)|.|versionName=(.+)
-CurrentVersion: 1.2.0
-CurrentVersionCode: 103
+CurrentVersion: 1.2.1
+CurrentVersionCode: 104
