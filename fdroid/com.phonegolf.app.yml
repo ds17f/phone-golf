@@ -2,8 +2,8 @@
 # https://gitlab.com/fdroid/fdroiddata and open a merge request there.
 # See docs/RELEASE.md, "F-Droid".
 Categories:
-  - Digital Wellbeing
   - Casual Game
+  - Digital Wellbeing
 License: MIT
 AuthorName: Damian Silbergleith
 WebSite: https://phonegolf.com
