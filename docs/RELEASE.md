@@ -26,6 +26,22 @@ build only if its `versionCode` is larger than the last `versionCode`.
 The iOS version name comes from the tag. The iOS build number is the run
 number of the workflow plus 100.
 
+## App Review (iOS)
+
+The tag `ios/v*` sends the build only to TestFlight. To submit a version for
+App Review:
+
+1. Set the repository variable: `gh variable set IOS_SUBMIT_VERSION --body 1.2.3`.
+2. The workflow `ios-submit.yml` runs each 4 hours. While an older version is
+   in review, it waits. Then it makes the App Store version, attaches the
+   newest valid build of the version, sets "What's New" from
+   `iosApp/CHANGELOG.md` and submits it. The version releases automatically
+   after the approval.
+3. A run fails if an older version is rejected. Fix it in App Store Connect.
+4. After the approval, remove the variable: `gh variable delete IOS_SUBMIT_VERSION`.
+
+To see the state of the app, run `gh workflow run ios-store.yml`.
+
 ## Android flavors
 
 The Android app has two flavors. Only the QR scanner of the invites is
