@@ -1,0 +1,36 @@
+# Prints the state of the iOS app in App Store Connect: the versions, the
+# builds and the review submissions. It changes nothing. Run it by hand:
+#   gh workflow run ios-store.yml
+name: iOS store status
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ruby/setup-ruby@7bae1d00b5db9166f4f0fc47985a3a5702cb58f0 # v1.227.0
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+          working-directory: iosApp
+      - name: Write the API key
+        env:
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+        run: |
+          mkdir -p .secrets
+          echo "$ASC_KEY" | base64 -d > .secrets/asc-key.p8
+      - name: Print the state
+        run: cd iosApp && bundle exec fastlane store_status
+      - name: Remove the key
+        if: always()
+        run: rm -rf .secrets
