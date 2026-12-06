@@ -2,7 +2,8 @@
 # https://gitlab.com/fdroid/fdroiddata and open a merge request there.
 # See docs/RELEASE.md, "F-Droid".
 Categories:
-  - Games
+  - Digital Wellbeing
+  - Casual Game
 License: MIT
 AuthorName: Damian Silbergleith
 WebSite: https://phonegolf.com
@@ -17,9 +18,11 @@ Repo: https://github.com/ds17f/phone-golf.git
 
 Builds:
   # The first tag with the foss flavor. Set the values of androidApp/version.properties.
+  # commit must be the full hash of the tag: git rev-parse 'android/v1.2.0^{commit}'.
+  # F-Droid rejects a tag name or a branch name here.
   - versionName: 1.2.0
     versionCode: 103
-    commit: android/v1.2.0
+    commit: FULL_HASH_OF_android/v1.2.0
     subdir: androidApp/app
     gradle:
       - foss

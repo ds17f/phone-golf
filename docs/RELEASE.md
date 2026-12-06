@@ -59,9 +59,26 @@ To add the app to F-Droid:
 
 1. Push a tag that has the `foss` flavor. Make sure that the `Builds` entry of
    the recipe has the values of this tag.
-2. Fork <https://gitlab.com/fdroid/fdroiddata>.
+2. Use the fork <https://gitlab.com/ds17f/fdroiddata> (local copy:
+   `~/Developer/fdroiddata`). Make a new branch from `upstream/master`. The
+   name of the branch is the application ID. The fork must be public, and the
+   branch must not be protected.
 3. Copy the recipe to `metadata/com.phonegolf.app.yml` in the fork.
-4. Open a merge request. Answer the questions of the reviewers.
+4. Set `commit` to the full 40-character hash of the tag
+   (`git rev-parse 'android/v1.2.0^{commit}'`). F-Droid rejects a tag name or
+   a branch name in this field.
+5. Do not add `Description`, `Summary`, a changelog or pictures to the recipe.
+   F-Droid reads them from `androidApp/fastlane/metadata` in this repository.
+   Put the changelog of a version in `changelogs/<versionCode>.txt`.
+6. Use only the categories of `config/categories.yml` in fdroiddata. For
+   example, `Games` is not a category now.
+7. In the fork, run `fdroid lint com.phonegolf.app` and
+   `fdroid build -v -l com.phonegolf.app`.
+8. Open a merge request to `fdroid/fdroiddata` with the title
+   `New app: Phone Golf`. Use the `Default` merge request template (the new
+   app template) and mark each item of the checklist. Do not replace it with
+   free text: the reviewers close a merge request that does not use the
+   template. Answer the questions of the reviewers.
 
 After F-Droid publishes the app, F-Droid builds each new tag automatically.
 Then do these steps:
