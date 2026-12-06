@@ -15,23 +15,20 @@ AutoName: Phone Golf
 
 RepoType: git
 Repo: https://github.com/ds17f/phone-golf.git
+Binaries: https://github.com/ds17f/phone-golf/releases/download/android/v%v/phone-golf-%v.apk
 
 Builds:
-  # The first tag with the foss flavor. Set the values of androidApp/version.properties.
-  # commit must be the full hash of the tag: git rev-parse 'android/v1.2.0^{commit}'.
-  # F-Droid rejects a tag name or a branch name here.
   - versionName: 1.2.0
     versionCode: 103
-    commit: FULL_HASH_OF_android/v1.2.0
+    commit: 32ec854c9e12f915013219be71e725d00b609640
     subdir: androidApp/app
     gradle:
       - foss
-    # The Google Play flavor has the QR scanner of Google Play services. The
-    # foss flavor does not use it. Remove it, so that the scanner finds no
-    # non-free code.
     rm:
       - androidApp/app/src/play
     prebuild: sed -i -e '/playImplementation/d' build.gradle.kts
+
+AllowedAPKSigningKeys: d8e1f30af679aa85c89e2f32eb2ca07a8d0e76afa0a03f141f6dc919ed3c1d57
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^android/v.*$
