@@ -95,4 +95,77 @@ platform :ios do
       UI.error("Could not read the review submissions: #{e.message}")
     end
   end
+  # States of an App Store version. A version in LIVE_STATES or FAILED_STATES is
+  # not in review any more. Any other state is in review or near it.
+  LIVE_STATES = %w[READY_FOR_SALE READY_FOR_DISTRIBUTION REPLACED_WITH_NEW_VERSION
+                   REMOVED_FROM_SALE DEVELOPER_REMOVED_FROM_SALE].freeze
+  FAILED_STATES = %w[REJECTED METADATA_REJECTED INVALID_BINARY].freeze
+  EDITABLE_STATES = %w[PREPARE_FOR_SUBMISSION DEVELOPER_REJECTED REJECTED METADATA_REJECTED].freeze
+
+  desc "Submit the version in IOS_SUBMIT_VERSION for review, when no other version is in review."
+  desc "It waits (and does nothing) while an older version is in review. You can run it again."
+  lane :submit_when_ready do
+    version = ENV["IOS_SUBMIT_VERSION"].to_s.strip
+    if version.empty?
+      UI.message("IOS_SUBMIT_VERSION is not set. Nothing to do.")
+      next
+    end
+
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("APP_STORE_CONNECT_KEY_ID"),
+      issuer_id: ENV.fetch("APP_STORE_CONNECT_ISSUER_ID"),
+      key_filepath: File.expand_path("../../.secrets/asc-key.p8", __dir__),
+      in_house: false
+    )
+    app = Spaceship::ConnectAPI::App.find("com.phonegolf.app")
+    states = ->(v) { [v.app_store_state, v.app_version_state].compact }
+    versions = app.get_app_store_versions(includes: "build")
+
+    mine = versions.find { |v| v.version_string == version }
+    if mine && (states.(mine) & EDITABLE_STATES).empty?
+      UI.success("#{version} is #{states.(mine).join('/')}. It is already submitted. Nothing to do.")
+      next
+    end
+
+    versions.reject { |v| v == mine }.each do |v|
+      s = states.(v)
+      next unless (s & LIVE_STATES).empty?
+      UI.user_error!("#{v.version_string} is #{s.join('/')}. Fix it in App Store Connect first.") unless (s & FAILED_STATES).empty?
+      UI.important("#{v.version_string} is #{s.join('/')}. Waiting. #{version} is not submitted.")
+      next
+    end
+    pending = versions.reject { |v| v == mine }.select { |v| (states.(v) & LIVE_STATES).empty? }
+    next unless pending.empty?
+
+    build = Spaceship::ConnectAPI::Build.all(app_id: app.id, version: version, sort: "-uploadedDate", limit: 1).first
+    UI.user_error!("No build of #{version} in App Store Connect. Push the tag ios/v#{version}.") unless build
+    UI.user_error!("Build #{build.version} of #{version} is #{build.processing_state}, not VALID.") unless build.processing_state == "VALID"
+
+    changelog = File.read(File.expand_path("../CHANGELOG.md", __dir__))
+    section = changelog[/^## \[#{Regexp.escape(version)}\]\n(.*?)(?=^## \[|\z)/m, 1].to_s
+    notes = section.lines.map(&:strip).reject(&:empty?).join("\n")
+    UI.user_error!("No section ## [#{version}] in iosApp/CHANGELOG.md") if notes.empty?
+
+    # Only the release notes go up. The other store text in App Store Connect does not change.
+    dir = Dir.mktmpdir
+    FileUtils.mkdir_p(File.join(dir, "en-US"))
+    File.write(File.join(dir, "en-US", "release_notes.txt"), notes)
+
+    UI.message("Submitting #{version} (build #{build.version}) for review")
+    deliver(
+      api_key: api_key,
+      app_identifier: "com.phonegolf.app",
+      platform: "ios",
+      app_version: version,
+      build_number: build.version,
+      metadata_path: dir,
+      skip_binary_upload: true,
+      skip_screenshots: true,
+      submit_for_review: true,
+      automatic_release: true,
+      force: true,
+      run_precheck_before_submit: false,
+      submission_information: { add_id_info_uses_idfa: false }
+    )
+  end
 end

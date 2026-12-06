@@ -1,0 +1,47 @@
+# Submits the iOS version in the repository variable IOS_SUBMIT_VERSION for App
+# Review, when no other version is in review. While an older version is in
+# review, the run only prints the state. After the submission, each run does
+# nothing. A run fails when an older version is rejected.
+#   gh variable set IOS_SUBMIT_VERSION --body 1.2.0
+#   gh variable delete IOS_SUBMIT_VERSION    (stops the checks)
+name: iOS submit
+
+on:
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-submit
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    if: vars.IOS_SUBMIT_VERSION != ''
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      IOS_SUBMIT_VERSION: ${{ vars.IOS_SUBMIT_VERSION }}
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ruby/setup-ruby@7bae1d00b5db9166f4f0fc47985a3a5702cb58f0 # v1.227.0
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+          working-directory: iosApp
+      - name: Write the API key
+        env:
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+        run: |
+          mkdir -p .secrets
+          echo "$ASC_KEY" | base64 -d > .secrets/asc-key.p8
+      - name: Submit when ready
+        run: cd iosApp && bundle exec fastlane submit_when_ready
+      - name: Remove the key
+        if: always()
+        run: rm -rf .secrets
